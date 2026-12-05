@@ -190,6 +190,27 @@ class FilterRepository(
     }
 
     /**
+     * Called each time protection turns on, however it was started (app, Quick Settings tile,
+     * boot, app update): retries a compile that failed when the process started, and fetches
+     * enabled lists that have no copy on disk yet so the tunnel never runs without rules.
+     */
+    suspend fun ensureLoaded() {
+        awaitReady()
+        runCatching { reload() }
+            .onFailure { error ->
+                _status.update {
+                    it.copy(
+                        loading = false,
+                        error = error.userMessage(context.resources) ?: context.getString(L10n.string.filters_load_failed),
+                    )
+                }
+            }
+        val missing = lists.first().filter { it.enabled && !file(it.id).exists() }
+        if (missing.isNotEmpty())
+            scope.launch { missing.forEach { list -> if (list.id !in status.value.downloading) download(list.id) } }
+    }
+
+    /**
      * Downloads outlive the screen that started them: leaving a screen cancels its scope, and a
      * multi-megabyte browser list cancelled midway left no file and no error.
      */

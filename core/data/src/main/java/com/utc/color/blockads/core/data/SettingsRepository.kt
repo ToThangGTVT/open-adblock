@@ -100,6 +100,17 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
         store.edit { it[AutoStart] = enabled }
     }
 
+    /**
+     * Whether protection was on when the process last ran: set when the tunnel connects, cleared
+     * when the user turns it off or revokes it. An app update kills the process without telling
+     * the service, so this survives it and lets protection resume afterwards. Never exported.
+     */
+    val protectionOn = preferences.map { it[ProtectionOn] ?: false }.distinctUntilChanged()
+
+    suspend fun setProtectionOn(enabled: Boolean) {
+        store.edit { it[ProtectionOn] = enabled }
+    }
+
     suspend fun setLiveUpdates(enabled: Boolean) {
         store.edit { it[LiveUpdates] = enabled }
     }
@@ -418,6 +429,7 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
                 ),
             )
         val AutoStart = booleanPreferencesKey("auto_start")
+        val ProtectionOn = booleanPreferencesKey("protection_on")
         val LiveUpdates = booleanPreferencesKey("live_updates")
         val Ipv6 = booleanPreferencesKey("ipv6")
         val BypassLan = booleanPreferencesKey("bypass_lan")

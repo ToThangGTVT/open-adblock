@@ -7,16 +7,25 @@ import javax.inject.Inject
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 
+/**
+ * Turns protection back on after a reboot (when auto start is enabled) and after an app update
+ * (when protection was on before it: installing a new version kills the running tunnel).
+ */
 @AndroidEntryPoint
 class BootReceiver : BroadcastReceiver() {
     @Inject lateinit var settings: SettingsRepository
 
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action != Intent.ACTION_BOOT_COMPLETED) return
+        val wanted: suspend () -> Boolean =
+            when (intent.action) {
+                Intent.ACTION_BOOT_COMPLETED -> { { settings.autoStart.first() } }
+                Intent.ACTION_MY_PACKAGE_REPLACED -> { { settings.protectionOn.first() } }
+                else -> return
+            }
         val pending = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                if (settings.autoStart.first() && android.net.VpnService.prepare(context) == null)
+                if (wanted() && android.net.VpnService.prepare(context) == null)
                     context.startForegroundService(
                         Intent(context, BlockAdsVpnService::class.java)
                             .setAction(BlockAdsVpnService.Start)

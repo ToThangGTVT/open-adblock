@@ -157,6 +157,7 @@ class BlockAdsVpnService : VpnService(), SocketProtector {
         }
         if (intent?.action == Stop) {
             commands.trySend {
+                runCatching { settings.setProtectionOn(false) } // Best effort: only used to resume after an app update.
                 shutdown(TunnelState())
                 if (lastStartId == startId) {
                     stopForeground(STOP_FOREGROUND_REMOVE)
@@ -184,7 +185,7 @@ class BlockAdsVpnService : VpnService(), SocketProtector {
         if (engine.isRunning()) return
         TunnelRuntime.state.value = TunnelState(TunnelStatus.Connecting)
         try {
-            filters.awaitReady()
+            filters.ensureLoaded()
             trafficPolicy.awaitReady()
             certificates.awaitReady()
             certificates.refresh()
@@ -257,6 +258,7 @@ class BlockAdsVpnService : VpnService(), SocketProtector {
                 }
             }
             publishNetworkState(current)
+            runCatching { settings.setProtectionOn(true) } // Best effort: only used to resume after an app update.
             health?.cancel()
             health = scope.launch {
                 while (isActive) {
@@ -357,6 +359,7 @@ class BlockAdsVpnService : VpnService(), SocketProtector {
     override fun onRevoke() {
         acceptingSockets = false
         commands.trySend {
+            runCatching { settings.setProtectionOn(false) } // Best effort: only used to resume after an app update.
             shutdown(
                 TunnelState(
                     TunnelStatus.Revoked,
