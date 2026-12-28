@@ -2,6 +2,7 @@ package com.utc.color.blockads.core.filter
 
 import com.utc.color.blockads.core.common.userMessage
 import com.utc.color.blockads.core.common.R as L10n
+import android.app.ActivityManager
 import android.content.Context
 import com.utc.color.blockads.core.common.*
 import com.utc.color.blockads.core.data.SettingsRepository
@@ -50,6 +51,16 @@ class FilterRepository(
     private val ready = CompletableDeferred<Unit>()
     private val dnsReady = CompletableDeferred<Unit>()
     private var compiledSignature: String? = null
+
+    /**
+     * Total size of the lists in use. The engine reads them from disk, so the heap does not limit
+     * it, but the compiled rules stay in memory: 94 MB of lists peak at about 330 MB.
+     */
+    private val maxListBytes: Long by lazy {
+        val memory = ActivityManager.MemoryInfo()
+        context.getSystemService(ActivityManager::class.java).getMemoryInfo(memory)
+        (memory.totalMem / 64).coerceIn(32 * MB, 128 * MB)
+    }
     val lists = settings.filterLists
     private val _status = MutableStateFlow(FilterStatus())
     val status = _status.asStateFlow()
@@ -252,24 +263,16 @@ class FilterRepository(
         return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
-    /** One exactly sized buffer: the lists may total 32 MB and the heap can be only 256 MB. */
-    private fun join(files: List<File>): String {
-        val output = java.io.ByteArrayOutputStream(files.sumOf { it.length().toInt() + 1 })
-        files.forEach { path ->
-            path.inputStream().use { it.copyTo(output) }
-            output.write('\n'.code)
-        }
-        return output.toString(Charsets.UTF_8.name())
-    }
-
     private suspend fun reload() = compileLock.withLock {
         _status.update { it.copy(loading = true, error = null) }
         val downloaded = lists.first().filter { it.enabled && file(it.id).exists() }
         // Lists grow upstream, so an update alone can pass the limit. Leave out only what does not
         // fit: refusing the whole set left the app at 0 rules.
-        val active = fitting(downloaded, MaxListBytes) { file(it.id).length() }
+        val active = fitting(downloaded, maxListBytes) { file(it.id).length() }
         val skipped = (downloaded - active.toSet()).joinToString { it.name }
-        val warning = skipped.ifEmpty { null }?.let { context.getString(L10n.string.filters_skipped_too_large, it) }
+        val warning = skipped.ifEmpty { null }?.let { 
+            context.getString(L10n.string.filters_skipped_too_large, (maxListBytes / MB).toInt(), it)
+        }
         fun files(browser: Boolean) = active.filter { it.browser == browser }.map { file(it.id) }
         val dns = files(browser = false)
         val browser = files(browser = true)
@@ -279,7 +282,7 @@ class FilterRepository(
             _status.update { it.copy(loading = false, error = warning) }
             return@withLock
         }
-        val result = JSONObject(engine.replaceRules(join(dns), join(browser), custom))
+        val result = engine.replaceRuleFiles(dns, browser, custom)
         check(result.optBoolean("applied")) {
             context.getString(L10n.string.custom_rules_compile_invalid, result.optJSONArray("errors"))
         }
@@ -362,6 +365,21 @@ class FilterRepository(
         }
     }
 
+    /** Streams a download to [target], so a large list never sits in memory. */
+    private fun save(input: java.io.InputStream, target: File, limit: Long, message: String) {
+        target.outputStream().use { output ->
+            val buffer = ByteArray(64 * 1024)
+            var size = 0L
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                size += read
+                check(size <= limit) { message }
+                output.write(buffer, 0, read)
+            }
+        }
+    }
+
     private fun readLimited(input: java.io.InputStream, limit: Int, message: String): String {
         val output = java.io.ByteArrayOutputStream()
         val buffer = ByteArray(16384)
@@ -433,40 +451,38 @@ class FilterRepository(
                     }
                     var etag: String? = null
                     var modified: String? = null
-                    val content =
-                        try {
-                            if (connection.responseCode == 304 && file(id).exists()) {
-                                settings.editLists { all ->
-                                    all.map {
-                                        if (it.id == id)
-                                            it.copy(
-                                                updatedAt = System.currentTimeMillis(),
-                                                error = null,
-                                            )
-                                        else it
-                                    }
-                                }
-                                return@runCatching
-                            }
-                            check(connection.responseCode == 200) {
-                                "HTTP ${connection.responseCode}"
-                            }
-                            etag = connection.getHeaderField("ETag")
-                            modified = connection.getHeaderField("Last-Modified")
-                            connection.inputStream.use {
-                                readLimited(it, 20 * 1024 * 1024, context.getString(L10n.string.filter_download_too_large))
-                            }
-                        } finally {
-                            connection.disconnect()
-                        }
-                    val compiled =
-                        JSONObject(
-                            if (list.browser) engine.replaceRules("", content, "", apply = false)
-                            else engine.replaceRules(content, "", "", apply = false)
-                        )
-                    check(compiled.getInt("loaded") > 0) { context.getString(L10n.string.filter_rules_unsupported) }
                     val temporary = File(directory, "$id.tmp")
-                    temporary.writeText(content)
+                    try {
+                        if (connection.responseCode == 304 && file(id).exists()) {
+                            settings.editLists { all ->
+                                all.map {
+                                    if (it.id == id)
+                                        it.copy(
+                                            updatedAt = System.currentTimeMillis(),
+                                            error = null,
+                                        )
+                                    else it
+                                }
+                            }
+                            return@runCatching
+                        }
+                        check(connection.responseCode == 200) {
+                            "HTTP ${connection.responseCode}"
+                        }
+                        etag = connection.getHeaderField("ETag")
+                        modified = connection.getHeaderField("Last-Modified")
+                        connection.inputStream.use {
+                            save(it, temporary, MaxDownloadBytes, context.getString(L10n.string.filter_download_too_large))
+                        }
+                    } finally {
+                        connection.disconnect()
+                    }
+                    val compiled =
+                        listOf(temporary).let {
+                            if (list.browser) engine.replaceRuleFiles(emptyList(), it, "", apply = false)
+                            else engine.replaceRuleFiles(it, emptyList(), "", apply = false)
+                        }
+                    check(compiled.getInt("loaded") > 0) { context.getString(L10n.string.filter_rules_unsupported) }
                     check(temporary.renameTo(file(id))) { context.getString(L10n.string.filter_save_failed) }
                     settings.editLists { all ->
                         all.map {
@@ -498,6 +514,7 @@ class FilterRepository(
                     }
                 tryReload() == null && result.isSuccess
             } } finally {
+                File(directory, "$id.tmp").delete() // Left behind only by a failed download.
                 _status.update { it.copy(downloading = it.downloading - id) }
             }
         }
@@ -530,8 +547,8 @@ class FilterRepository(
     }
 
     private companion object {
-        /** Compiling needs the lists in memory at once, and the heap can be only 256 MB. */
-        const val MaxListBytes = 32L * 1024 * 1024
+        const val MB = 1024L * 1024
+        const val MaxDownloadBytes = 50 * MB
 
         /** Waits (ms) between attempts after a transient load failure. */
         val RetryDelays = listOf(2_000L, 10_000L, 30_000L)

@@ -95,14 +95,14 @@
     <string name="filters_load_failed">"Could not load filters."</string>
     <string name="resources_too_large">"Resources exceed 4 MB."</string>
     <string name="resources_save_failed">"Could not save resources."</string>
-    <string name="filters_skipped_too_large">"Enabled filters exceed 32 MB in total. Not in use: %1$s. Turn off a large list or update the filters."</string>
+    <string name="filters_skipped_too_large">"Enabled filters exceed %1$d MB in total. Not in use: %2$s. Turn off a large list or update the filters."</string>
     <string name="custom_rules_invalid">"Invalid custom rules: %1$s"</string>
     <string name="list_too_large">"The list exceeds 2 MB."</string>
     <string name="https_url_invalid">"Enter a valid HTTPS URL."</string>
     <string name="url_too_long">"The URL is too long."</string>
     <string name="browser_filter_exists">"Already added to browser filters."</string>
     <string name="dns_filter_exists">"Already added to DNS lists."</string>
-    <string name="filter_download_too_large">"The filter list exceeds 20 MB."</string>
+    <string name="filter_download_too_large">"The filter list exceeds 50 MB."</string>
     <string name="filter_rules_unsupported">"The list contains no supported rules."</string>
     <string name="filter_save_failed">"Could not save the filter."</string>
     <string name="download_failed">"Download failed."</string>

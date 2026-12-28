@@ -14,7 +14,7 @@
 - Hickory 0.26.3 thay dnsproxy Go vì người dùng đã chọn native Rust. RuntimeProvider
   riêng cho TCP/UDP/QUIC bắt buộc protect trước connect/bind/send. UDP có TCP
   fallback; DoH/DoT/DoQ dùng rustls/ring và WebPKI, không bỏ qua TLS verification.
-- `core/filter/FilterRepository`: HTTPS download giới hạn 20 MB, timeout, atomic
+- `core/filter/FilterRepository`: HTTPS download giới hạn 50 MB, timeout, atomic
   file rename; SHA-256 chống compile lặp, giữ rule cũ khi cập nhật lỗi.
 - `core/data`: DataStore lists/custom/DNS, bounded metadata batch writer vào Room,
   Paging 3 page 50, key theo ID, tìm domain/lọc trạng thái, giữ log 7 ngày.

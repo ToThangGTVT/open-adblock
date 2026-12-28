@@ -21,7 +21,8 @@
   Base/EasyList/EasyPrivacy/ABPVN thêm ở trạng thái tắt; chỉ StevenBlack mặc định bật.
   Nêu rõ network subset, đếm rule không hỗ trợ, không quảng cáo full EasyList.
 - Filter download gửi If-None-Match/If-Modified-Since; 304 giữ file, 200 validate và
-  atomic rename; tối đa 20 MB/list, 30 list và 32 MB source đang bật. Lỗi giữ rule
+  atomic rename; tối đa 50 MB/list, 30 list và 32–128 MB source đang bật tùy RAM máy
+  (lõi Rust tự đọc file, không qua heap Java). Lỗi giữ rule
   cũ, hiển thị trong Filters. Hot reload không restart TUN.
 - `app/MaintenanceWorker`, AppWorkerFactory và Application custom WorkManager:
   unique periodic update 24h khi có mạng; exponential retry. Cleanup retention

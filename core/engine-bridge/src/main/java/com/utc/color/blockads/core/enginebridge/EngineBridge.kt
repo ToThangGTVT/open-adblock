@@ -6,6 +6,10 @@ import io.github.tothanggtvt.openadblock.core.AdBlockEngine
 import io.github.tothanggtvt.openadblock.core.CertificateSigner
 import io.github.tothanggtvt.openadblock.core.EngineEventListener
 import io.github.tothanggtvt.openadblock.core.NativeEngine
+import java.io.File
+import java.io.IOException
+import org.json.JSONArray
+import org.json.JSONObject
 
 /** Host-side callback types come from the core's Java API (open-adblock-core/bindings/java). */
 typealias SocketProtector = io.github.tothanggtvt.openadblock.core.SocketProtector
@@ -44,6 +48,20 @@ class EngineBridge(private val core: AdBlockEngine = NativeEngine.get()) {
     /** DNS lists feed only the domain matcher; browser lists only decrypted HTTPS. */
     fun replaceRules(dns: String, browser: String, custom: String, apply: Boolean = true): String =
         core.replaceRules(dns, browser, custom, apply)
+
+    /**
+     * Compiles lists the engine reads from disk itself. Throws, keeping the previous rules, when a
+     * file cannot be read.
+     */
+    fun replaceRuleFiles(dns: List<File>, browser: List<File>, custom: String, apply: Boolean = true): JSONObject {
+        val lists =
+            JSONObject()
+                .put("dns", JSONArray(dns.map { it.path }))
+                .put("browser", JSONArray(browser.map { it.path }))
+        val report = JSONObject(core.replaceRuleFiles(lists.toString(), custom, apply))
+        if (report.has("error")) throw IOException(report.getString("error"))
+        return report
+    }
 
     fun configureDns(json: String): Boolean = core.configureDns(json)
 
