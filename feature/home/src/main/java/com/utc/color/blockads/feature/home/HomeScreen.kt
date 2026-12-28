@@ -1,306 +1,217 @@
 package com.utc.color.blockads.feature.home
 
-import android.graphics.drawable.TransitionDrawable
-import android.os.Bundle
-import android.view.View
-import android.view.ViewGroup
-import androidx.activity.ComponentActivity
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.isNotEmpty
-import androidx.core.view.isVisible
-import androidx.core.view.updatePadding
-import com.google.android.material.bottomsheet.BottomSheetBehavior
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.utc.color.blockads.core.certificate.CertificateRepository
 import com.utc.color.blockads.core.common.DpiSettings
 import com.utc.color.blockads.core.common.FilterStatus
-import com.utc.color.blockads.core.common.label
 import com.utc.color.blockads.core.common.HttpsSettings
 import com.utc.color.blockads.core.common.TunnelState
 import com.utc.color.blockads.core.common.TunnelStatus
+import com.utc.color.blockads.core.common.label
 import com.utc.color.blockads.core.common.userMessage
 import com.utc.color.blockads.core.data.QueryLogRepository
 import com.utc.color.blockads.core.data.SettingsRepository
 import com.utc.color.blockads.core.data.TopDomain
-import com.utc.color.blockads.core.designsystem.PreferenceIcon
-import com.utc.color.blockads.core.designsystem.Screen
-import com.utc.color.blockads.core.designsystem.button
-import com.utc.color.blockads.core.designsystem.card
-import com.utc.color.blockads.core.designsystem.dp
-import com.utc.color.blockads.core.designsystem.hint
-import com.utc.color.blockads.core.designsystem.inflater
-import com.utc.color.blockads.core.designsystem.section
-import com.utc.color.blockads.feature.home.databinding.DomainProgressBinding
-import com.utc.color.blockads.feature.home.databinding.ScreenHomeBinding
+import com.utc.color.blockads.core.designsystem.AppAction
+import com.utc.color.blockads.core.designsystem.AppArrowPreference
+import com.utc.color.blockads.core.designsystem.AppBarePage
+import com.utc.color.blockads.core.designsystem.AppCard
+import com.utc.color.blockads.core.designsystem.AppDomainRow
+import com.utc.color.blockads.core.designsystem.AppHint
+import com.utc.color.blockads.core.designsystem.AppHomeDashboard
+import com.utc.color.blockads.core.designsystem.AppPreferenceGroup
+import com.utc.color.blockads.core.designsystem.AppSectionTitle
+import com.utc.color.blockads.core.designsystem.AppSwitchPreference
+import com.utc.color.blockads.core.designsystem.AppText
+import com.utc.color.blockads.core.designsystem.AppTrafficChart
+import com.utc.color.blockads.core.designsystem.rememberAppStrings
 import java.text.NumberFormat
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.map
-import com.utc.color.blockads.core.common.R as Strings
+import kotlinx.coroutines.launch
+import com.utc.color.blockads.core.common.R as L10n
 
-@OptIn(ExperimentalCoroutinesApi::class)
-class HomeScreen private constructor(
-    activity: ComponentActivity,
-    private val views: ScreenHomeBinding,
-    state: Bundle,
-    tunnel: StateFlow<TunnelState>,
-    filter: StateFlow<FilterStatus>,
+/** Domains shown at first and added by each "Show more". */
+private const val TopPage = 5
+
+private val running = setOf(TunnelStatus.Connected, TunnelStatus.Connecting, TunnelStatus.Reconnecting)
+
+@Composable
+fun HomeScreen(
+    tunnel: TunnelState,
+    filter: FilterStatus,
     queries: QueryLogRepository,
-    private val settings: SettingsRepository,
-    private val certificates: CertificateRepository,
-    private val onProtection: (Boolean) -> Unit,
-    private val onCertificate: () -> Unit,
+    settings: SettingsRepository,
+    certificates: CertificateRepository,
+    onProtection: (Boolean) -> Unit,
+    onCertificate: () -> Unit,
     onSettings: () -> Unit,
-    private val onPrivateDns: () -> Unit,
+    onPrivateDns: () -> Unit,
     onDpiOptions: () -> Unit,
-) : Screen(activity, views.root) {
-    constructor(
-        activity: ComponentActivity, parent: ViewGroup, state: Bundle,
-        tunnel: StateFlow<TunnelState>, filter: StateFlow<FilterStatus>, queries: QueryLogRepository,
-        settings: SettingsRepository, certificates: CertificateRepository, onProtection: (Boolean) -> Unit,
-        onCertificate: () -> Unit, onSettings: () -> Unit, onPrivateDns: () -> Unit, onDpiOptions: () -> Unit,
-    ) : this(
-        activity, ScreenHomeBinding.inflate(parent.inflater, parent, false), state, tunnel, filter,
-        queries, settings, certificates, onProtection, onCertificate, onSettings, onPrivateDns, onDpiOptions,
-    )
+) {
+    val strings = rememberAppStrings()
+    val locale = strings.configuration.locales[0]
+    val number = remember(locale) { NumberFormat.getIntegerInstance(locale) }
+    val stats by queries.today.collectAsStateWithLifecycle()
+    val https by settings.https.collectAsStateWithLifecycle(HttpsSettings())
+    val dpi by settings.dpi.collectAsStateWithLifecycle(DpiSettings())
+    val certificate by certificates.state.collectAsStateWithLifecycle()
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
 
-    private val behavior = BottomSheetBehavior.from(views.homePanel)
-    private val number = NumberFormat.getIntegerInstance(resources.configuration.locales[0])
-    private val percent = NumberFormat.getPercentInstance(resources.configuration.locales[0]).apply {
-        maximumFractionDigits = 1
-    }
-    private val topLimit = MutableStateFlow(state.getInt("topLimit", PAGE).coerceAtLeast(PAGE))
-    private var selected = state.getInt("tab")
-    private var expanded = state.getBoolean("expanded")
-    private var status = tunnel.value
-    private var filters = filter.value
-    private var https = HttpsSettings()
-    private var dpi = DpiSettings()
-    private var busy = false
-    /** Forest gradient while protecting, cross-fading to deep red while off. */
-    private val background = TransitionDrawable(arrayOf(
-        context.getDrawable(R.drawable.home_gradient), context.getDrawable(R.drawable.home_gradient_off),
-    )).apply { isCrossFadeEnabled = true }
-    private var shownOff: Boolean? = null
-    private var error: String? = null
+    val checked = tunnel.status in running
+    val canToggle = tunnel.status != TunnelStatus.Connecting
+    val httpsOn = https.enabled && certificate.installed && checked && canToggle
+    val dpiOn = dpi.enabled && checked && canToggle
 
-    init {
-        views.homeSettings.setOnClickListener { onSettings() }
-        views.blockedMetric.label.setText(Strings.string.home_blocked_today)
-        views.totalMetric.label.setText(Strings.string.total_requests)
-        views.homeTabs.bind(
-            listOf(context.getString(Strings.string.home_actions), context.getString(Strings.string.home_statistics)),
-            selected,
-        ) {
-            selected = it
-            views.homePanelContent.scrollTo(0, 0)
-            renderTab()
-            if (selected == 1) behavior.state = BottomSheetBehavior.STATE_EXPANDED
+    fun perform(block: suspend () -> Unit) {
+        if (busy) return
+        busy = true
+        error = null
+        scope.launch {
+            try {
+                block()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                error = failure.userMessage(strings) ?: strings.getString(L10n.string.action_failed)
+            } finally {
+                busy = false
+            }
         }
-        renderTab()
-        behavior.isFitToContents = false
-        behavior.halfExpandedRatio = 0.8f
-        behavior.state = if (expanded) BottomSheetBehavior.STATE_EXPANDED else BottomSheetBehavior.STATE_COLLAPSED
-        behavior.addBottomSheetCallback(object : BottomSheetBehavior.BottomSheetCallback() {
-            override fun onSlide(bottomSheet: View, slideOffset: Float) = Unit
+    }
 
-            override fun onStateChanged(bottomSheet: View, newState: Int) {
-                when (newState) {
-                    BottomSheetBehavior.STATE_HALF_EXPANDED -> behavior.state = BottomSheetBehavior.STATE_EXPANDED
-                    BottomSheetBehavior.STATE_EXPANDED, BottomSheetBehavior.STATE_COLLAPSED -> {
-                        expanded = newState == BottomSheetBehavior.STATE_EXPANDED
-                        labelHandle()
+    AppBarePage { bottomPadding ->
+        AppHomeDashboard(
+            status = strings.getString(
+                when (tunnel.status) {
+                    TunnelStatus.Off -> L10n.string.home_protection_off
+                    TunnelStatus.Connecting -> L10n.string.connecting
+                    TunnelStatus.Connected -> if (filter.loaded > 0) L10n.string.protecting else L10n.string.vpn_no_rules
+                    TunnelStatus.Reconnecting -> L10n.string.network_waiting
+                    TunnelStatus.Revoked -> L10n.string.vpn_revoked
+                    TunnelStatus.Error -> L10n.string.vpn_connection_failed
+                },
+            ),
+            checked = checked,
+            canToggle = canToggle,
+            rules = if (filter.loading) strings.getString(L10n.string.filters_preparing)
+            else strings.getQuantityString(L10n.plurals.rules_in_use, filter.loaded, number.format(filter.loaded)),
+            blocked = number.format(stats.blocked),
+            total = number.format(stats.total),
+            bottomPadding = bottomPadding,
+            onProtection = onProtection,
+            onSettings = onSettings,
+            notices = {
+                listOfNotNull(error, tunnel.detail, filter.error).forEach { AppCard { AppHint(it) } }
+                if (tunnel.privateDns) AppCard {
+                    AppText(strings.getString(L10n.string.private_dns_on), prominent = true)
+                    AppHint(strings.getString(L10n.string.private_dns_hint))
+                    AppAction(strings.getString(L10n.string.open_settings), primary = true, onClick = onPrivateDns)
+                }
+            },
+            actions = {
+                AppPreferenceGroup {
+                    item {
+                        AppSwitchPreference(
+                            title = strings.getString(L10n.string.home_dns_protection),
+                            summary = strings.getString(L10n.string.home_dns_description),
+                            checked = checked,
+                            enabled = canToggle,
+                            onCheckedChange = onProtection,
+                        )
+                    }
+                    item {
+                        AppSwitchPreference(
+                            title = strings.getString(L10n.string.home_https_protection),
+                            summary = strings.getString(L10n.string.home_https_description),
+                            checked = httpsOn,
+                            enabled = !busy && canToggle,
+                        ) { enable ->
+                            perform {
+                                certificates.refresh()
+                                val ca = certificates.state.value
+                                if (enable && (!ca.created || !ca.installed || https.apps.isEmpty())) {
+                                    onCertificate()
+                                } else {
+                                    certificates.setEnabled(enable)
+                                    if (enable && !checked) onProtection(true)
+                                }
+                            }
+                        }
+                    }
+                    item {
+                        AppSwitchPreference(
+                            title = strings.getString(L10n.string.home_dpi_bypass),
+                            summary = strings.getString(L10n.string.home_dpi_description),
+                            checked = dpiOn,
+                            enabled = !busy && canToggle,
+                        ) { enable ->
+                            perform {
+                                settings.updateDpi { it.copy(enabled = enable) }
+                                if (enable && !checked) onProtection(true)
+                            }
+                        }
+                    }
+                    item {
+                        AppArrowPreference(
+                            title = strings.getString(L10n.string.home_dpi_options),
+                            summary = strings.getString(dpi.mode.label),
+                            onClick = onDpiOptions,
+                        )
                     }
                 }
-            }
-        })
-        views.panelHandle.setOnClickListener {
-            behavior.state = if (expanded) BottomSheetBehavior.STATE_COLLAPSED else BottomSheetBehavior.STATE_EXPANDED
-        }
-        labelHandle()
-        fun resize() {
-            val height = views.root.height
-            if (height == 0) return
-            val minPeek = context.dp(220).coerceAtMost(height)
-            behavior.peekHeight = (height - views.hero.height).coerceIn(minPeek, height)
-            behavior.expandedOffset = (views.hero.paddingTop + context.dp(48)).coerceAtMost(height - behavior.peekHeight)
-            // The sheet keeps the parent's height, so its last expandedOffset pixels sit below the screen.
-            views.homePanelContent.updatePadding(bottom = behavior.expandedOffset)
-        }
-        views.root.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> resize() }
-        views.hero.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> resize() }
-        ViewCompat.setOnApplyWindowInsetsListener(views.hero) { hero, insets ->
-            hero.updatePadding(top = insets.getInsets(WindowInsetsCompat.Type.statusBars()).top)
-            insets
-        }
-        renderProtection()
-        observe(tunnel) { status = it; renderProtection() }
-        observe(filter) { filters = it; renderProtection() }
-        observe(settings.https) { https = it; renderProtection() }
-        observe(settings.dpi) {
-            dpi = it
-            renderProtection()
-            views.dpiOptions.root.bind(context.getString(Strings.string.home_dpi_options),
-                context.getString(it.mode.label), trailingIcon = PreferenceIcon.Arrow, action = onDpiOptions)
-        }
-        observe(certificates.state) { renderProtection() }
-        observe(queries.today) {
-            views.blockedMetric.value.text = number.format(it.blocked)
-            views.totalMetric.value.text = number.format(it.total)
-        }
-        observe(queries.week) {
-            views.loadingStatistics.isVisible = it.isEmpty()
-            views.trafficChart.isVisible = it.isNotEmpty()
-            views.trafficChart.render(it)
-        }
-        views.showMoreDomains.setOnClickListener { topLimit.value += PAGE }
-        // One extra row tells whether another page exists.
-        observe(topLimit.flatMapLatest { limit -> queries.topDomains(limit + 1).map { limit to it } }) { (limit, rows) ->
-            renderTopDomains(rows.take(limit), hasMore = rows.size > limit)
-        }
+            },
+            statistics = { Statistics(queries, number) },
+        )
     }
+}
 
-    private fun renderTopDomains(top: List<TopDomain>, hasMore: Boolean) {
-        val list = views.domainBreakdown
-        views.showMoreDomains.isVisible = hasMore
-        if (top.isEmpty()) {
-            list.removeAllViews()
-            list.hint(context.getString(Strings.string.none_yet))
-            return
-        }
-        if (list.isNotEmpty() && list.getChildAt(0).tag !is DomainProgressBinding) list.removeAllViews()
-        while (list.childCount > top.size) list.removeViewAt(list.childCount - 1)
-        while (list.childCount < top.size) {
-            DomainProgressBinding.inflate(list.inflater, list, true).also { it.root.tag = it }
-        }
-        val max = top.first().count.coerceAtLeast(1)
-        top.forEachIndexed { index, item ->
-            val row = list.getChildAt(index).tag as DomainProgressBinding
+@Composable
+private fun Statistics(queries: QueryLogRepository, number: NumberFormat) {
+    val strings = rememberAppStrings()
+    val locale = strings.configuration.locales[0]
+    val percent = remember(locale) { NumberFormat.getPercentInstance(locale).apply { maximumFractionDigits = 1 } }
+    val week by queries.week.collectAsStateWithLifecycle()
+    var limit by rememberSaveable { mutableIntStateOf(TopPage) }
+    // One extra row tells whether another page exists.
+    val pages = remember(queries, limit) { queries.topDomains(limit + 1).map { limit to it } }
+    val (shownLimit, rows) = pages.collectAsStateWithLifecycle(null).value.orLast()
+    val top = rows.take(shownLimit)
+
+    AppSectionTitle(strings.getString(L10n.string.last_seven_days))
+    AppCard { AppTrafficChart(week) }
+    AppSectionTitle(strings.getString(L10n.string.most_blocked))
+    AppCard {
+        if (top.isEmpty()) AppHint(strings.getString(L10n.string.none_yet))
+        val max = top.firstOrNull()?.count?.coerceAtLeast(1) ?: 1
+        top.forEach { item ->
             val count = number.format(item.count)
-            val share = percent.format(item.count.toDouble() / item.totalBlocked.coerceAtLeast(item.count))
-            row.domain.text = item.domain
-            row.count.text = context.getString(Strings.string.domain_blocked_share, count, share)
-            row.progress.progress = (1000.0 * item.count / max).toInt()
-            row.root.contentDescription =
-                context.getString(Strings.string.domain_blocked_description, item.domain, count, share)
+            val share = percent.format(item.count.toDouble() / item.totalBlocked.coerceAtLeast(item.count).coerceAtLeast(1))
+            AppDomainRow(
+                domain = item.domain,
+                count = strings.getString(L10n.string.domain_blocked_share, count, share),
+                fraction = item.count.toFloat() / max,
+                description = strings.getString(L10n.string.domain_blocked_description, item.domain, count, share),
+            )
         }
+        if (rows.size > shownLimit) AppAction(strings.getString(L10n.string.show_more)) { limit += TopPage }
     }
+}
 
-    private fun labelHandle() {
-        views.panelHandle.contentDescription = context.getString(
-            if (expanded) Strings.string.collapse_dashboard else Strings.string.expand_dashboard,
-        )
-    }
-
-    private fun renderTab() {
-        views.actions.isVisible = selected == 0
-        views.statistics.isVisible = selected == 1
-    }
-
-    private fun renderProtection() {
-        val checked = status.status in running
-        val canToggle = status.status != TunnelStatus.Connecting
-        // Lime disc and glow while protecting, red while off.
-        views.shieldHalo.isSelected = checked
-        if (shownOff != !checked) {
-            if (views.root.background !== background) views.root.background = background
-            when {
-                shownOff == null -> if (checked) background.resetTransition() else background.startTransition(0)
-                checked -> background.reverseTransition(300)
-                else -> background.startTransition(300)
-            }
-            shownOff = !checked
-        }
-        views.shieldLabel.setText(
-            when (status.status) {
-                TunnelStatus.Off -> Strings.string.home_protection_off
-                TunnelStatus.Connecting -> Strings.string.connecting
-                TunnelStatus.Connected -> if (filters.loaded > 0) Strings.string.protecting else Strings.string.vpn_no_rules
-                TunnelStatus.Reconnecting -> Strings.string.network_waiting
-                TunnelStatus.Revoked -> Strings.string.vpn_revoked
-                TunnelStatus.Error -> Strings.string.vpn_connection_failed
-            },
-        )
-        views.shield.isSelected = checked
-        views.shield.isEnabled = canToggle
-        views.shield.setOnClickListener { onProtection(!checked) }
-        views.rules.text = if (filters.loading) context.getString(Strings.string.filters_preparing) else
-            resources.getQuantityString(Strings.plurals.rules_in_use, filters.loaded, number.format(filters.loaded))
-        views.dnsProtection.root.bind(
-            context.getString(Strings.string.home_dns_protection), context.getString(Strings.string.home_dns_description),
-            checked = checked, enabled = canToggle,
-        ) { onProtection(!checked) }
-        val httpsOn = https.enabled && certificates.state.value.installed && checked && canToggle
-        views.httpsProtection.root.bind(
-            context.getString(Strings.string.home_https_protection), context.getString(Strings.string.home_https_description),
-            checked = httpsOn, enabled = !busy && canToggle,
-        ) { setHttps(!httpsOn) }
-
-        val dpiOn = dpi.enabled && checked && canToggle
-        views.dpiBypass.root.bind(
-            context.getString(Strings.string.home_dpi_bypass), context.getString(Strings.string.home_dpi_description),
-            checked = dpiOn, enabled = !busy && canToggle,
-        ) { setDpiBypass(!dpiOn) }
-
-        views.notices.removeAllViews()
-        listOfNotNull(error, status.detail, filters.error).forEach { views.notices.card().hint(it) }
-        if (status.privateDns) views.notices.card().apply {
-            section(context.getString(Strings.string.private_dns_on))
-            hint(context.getString(Strings.string.private_dns_hint))
-            button(context.getString(Strings.string.open_settings), onPrivateDns)
-        }
-    }
-
-    private fun setHttps(enabled: Boolean) {
-        busy = true
-        error = null
-        renderProtection()
-        action(
-            success = { busy = false; renderProtection() },
-            failure = {
-                busy = false
-                error = it.userMessage(resources) ?: context.getString(Strings.string.action_failed)
-                renderProtection()
-            },
-        ) {
-            certificates.refresh()
-            val ca = certificates.state.value
-            if (enabled && (!ca.created || !ca.installed || https.apps.isEmpty())) {
-                onCertificate()
-            } else {
-                certificates.setEnabled(enabled)
-                if (enabled && status.status !in running) onProtection(true)
-            }
-        }
-    }
-
-    private fun setDpiBypass(enabled: Boolean) {
-        busy = true
-        error = null
-        renderProtection()
-        action(
-            success = { busy = false; renderProtection() },
-            failure = {
-                busy = false
-                error = it.userMessage(resources) ?: context.getString(Strings.string.action_failed)
-                renderProtection()
-            },
-        ) {
-            settings.updateDpi { it.copy(enabled = enabled) }
-            if (enabled && status.status !in running) onProtection(true)
-        }
-    }
-
-    override fun saveState() = super.saveState().apply {
-        putInt("tab", selected)
-        putBoolean("expanded", expanded)
-        putInt("topLimit", topLimit.value)
-    }
-
-    private companion object {
-        const val PAGE = 5
-        val running = setOf(TunnelStatus.Connected, TunnelStatus.Connecting, TunnelStatus.Reconnecting)
-    }
+/** Keeps the shown page while the next one loads, so the list does not flash empty. */
+@Composable
+private fun Pair<Int, List<TopDomain>>?.orLast(): Pair<Int, List<TopDomain>> {
+    var last by remember { mutableStateOf(TopPage to emptyList<TopDomain>()) }
+    if (this != null) last = this
+    return last
 }

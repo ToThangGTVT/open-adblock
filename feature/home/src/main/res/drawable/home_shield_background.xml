@@ -1,9 +1,0 @@
-<selector xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:state_selected="true">
-        <shape android:shape="oval"><solid android:color="@color/brand_lime" /></shape>
-    </item>
-    <item>
-        <!-- Off: red, dark enough for the white label (4.6:1). -->
-        <shape android:shape="oval"><solid android:color="#D93A3A" /></shape>
-    </item>
-</selector>

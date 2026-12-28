@@ -1,257 +1,252 @@
 package com.utc.color.blockads.feature.filters
 
-import android.os.Bundle
-import android.text.InputType
-import android.view.ViewGroup
-import android.widget.EditText
-import androidx.activity.ComponentActivity
-import androidx.core.view.isVisible
-import com.utc.color.blockads.core.common.FilterList
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.utc.color.blockads.core.common.userMessage
 import com.utc.color.blockads.core.data.SettingsRepository
-import com.utc.color.blockads.core.designsystem.FormSheet
-import com.utc.color.blockads.core.designsystem.PreferenceIcon
-import com.utc.color.blockads.core.designsystem.PreferenceRow
-import com.utc.color.blockads.core.designsystem.Screen
-import com.utc.color.blockads.core.designsystem.button
-import com.utc.color.blockads.core.designsystem.card
-import com.utc.color.blockads.core.designsystem.inflater
-import com.utc.color.blockads.core.designsystem.input
-import com.utc.color.blockads.core.designsystem.preference
-import com.utc.color.blockads.core.designsystem.showMessage
+import com.utc.color.blockads.core.designsystem.AppAction
+import com.utc.color.blockads.core.designsystem.AppArrowPreference
+import com.utc.color.blockads.core.designsystem.AppBottomSheet
+import com.utc.color.blockads.core.designsystem.AppCard
+import com.utc.color.blockads.core.designsystem.AppContentTabs
+import com.utc.color.blockads.core.designsystem.AppGroupContent
+import com.utc.color.blockads.core.designsystem.AppHint
+import com.utc.color.blockads.core.designsystem.AppLoadingSlot
+import com.utc.color.blockads.core.designsystem.AppPage
+import com.utc.color.blockads.core.designsystem.AppPageHint
+import com.utc.color.blockads.core.designsystem.AppPreferenceGroup
+import com.utc.color.blockads.core.designsystem.AppSectionTitle
+import com.utc.color.blockads.core.designsystem.AppSwitchPreference
+import com.utc.color.blockads.core.designsystem.AppTabContent
+import com.utc.color.blockads.core.designsystem.AppText
+import com.utc.color.blockads.core.designsystem.AppTextInput
+import com.utc.color.blockads.core.designsystem.LocalAppMessages
+import com.utc.color.blockads.core.designsystem.PageList
+import com.utc.color.blockads.core.designsystem.rememberAppStrings
 import com.utc.color.blockads.core.filter.FilterRepository
-import com.utc.color.blockads.feature.filters.databinding.ScreenFiltersBinding
 import java.text.DateFormat
 import java.text.NumberFormat
 import java.util.Date
-import com.utc.color.blockads.core.common.R as Strings
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import com.utc.color.blockads.core.common.R as L10n
 
-class FiltersScreen private constructor(
-    activity: ComponentActivity,
-    private val views: ScreenFiltersBinding,
-    state: Bundle,
-    private val filters: FilterRepository,
-    settings: SettingsRepository,
-    private val onCatalog: (Boolean) -> Unit,
-) : Screen(activity, views.root) {
-    constructor(
-        activity: ComponentActivity, parent: ViewGroup, state: Bundle, filters: FilterRepository,
-        settings: SettingsRepository, onCatalog: (Boolean) -> Unit,
-    ) : this(activity, ScreenFiltersBinding.inflate(parent.inflater, parent, false), state, filters, settings, onCatalog)
+private enum class Editor { Dns, Browser, Rules }
 
-    private val locale = resources.configuration.locales[0]
-    private val date = DateFormat.getDateTimeInstance(DateFormat.DEFAULT, DateFormat.DEFAULT, locale)
-    private val number = NumberFormat.getIntegerInstance(locale)
-    private var selected = state.getInt("tab")
-    private val scrollPositions = (state.getIntArray("scrolls") ?: IntArray(0)).copyOf(3)
-    private val urlDrafts = state.getStringArray("urls") ?: arrayOf("", "")
-    private var customDraft: String? = state.getString("rulesDraft")
-    private var editor = state.getString("editor")?.let(Editor::valueOf)
-    private var activeInput: EditText? = null
-    private var savedRules = ""
-    private var lists = emptyList<FilterList>()
-    private var status = filters.status.value
-    private var error: String? = null
-    private var initialScrollRestored = false
-
-    init {
-        val tabs = listOf(Strings.string.filter_tab_dns, Strings.string.filter_tab_browser, Strings.string.filter_tab_manage)
-        views.filterTabs.bind(tabs.map(context::getString), selected.coerceIn(tabs.indices)) {
-            if (selected == it) return@bind
-            scrollPositions[selected] = views.pageList.scrollY
-            selected = it
-            render()
-            restoreScroll()
-        }
-        views.customRules.root.bind(
-            context.getString(Strings.string.custom_rules), context.getString(Strings.string.custom_rules_shared), trailingIcon = PreferenceIcon.Arrow,
-        ) { editRules() }
-        observe(filters.lists) { lists = it; render(); restoreInitialScroll() }
-        observe(filters.status) {
-            val rowsChanged = it.downloading != status.downloading
-            status = it
-            if (rowsChanged) render() else renderStatus()
-        }
-        observe(settings.customRules) {
-            savedRules = it
-            if (activeInput == null) when (editor) {
-                Editor.Dns -> addUrl(false)
-                Editor.Browser -> addUrl(true)
-                Editor.Rules -> editRules()
-                null -> Unit
-            }
-        }
-        render()
-    }
-
-    private fun restoreInitialScroll() {
-        if (!initialScrollRestored) {
-            initialScrollRestored = true
-            restoreScroll()
-        }
-    }
-
-    private fun restoreScroll() {
-        val tab = selected
-        views.pageList.post { if (tab == selected) views.pageList.scrollTo(0, scrollPositions[tab]) }
-    }
-
-    private fun render() {
-        val shared = selected == SharedTab
-        views.listPage.isVisible = !shared
-        views.sharedPage.isVisible = shared
-        if (shared) return renderStatus()
-        val browser = selected == 1
-        val visible = lists.filter { it.browser == browser }
-        views.overview.setText(if (browser) Strings.string.browser_https_required else Strings.string.all_apps_dns_hint)
-        views.listCount.text = resources.getQuantityString(
-            Strings.plurals.lists_enabled, visible.size, visible.count { it.enabled }, visible.size,
-        )
-        views.catalog.root.bind(
-            context.getString(Strings.string.choose_from_catalog),
-            context.getString(if (browser) Strings.string.adguard_browser_filters else Strings.string.adguard_dns_lists),
-            trailingIcon = PreferenceIcon.Arrow,
-        ) { onCatalog(browser) }
-        views.addUrl.root.bind(context.getString(Strings.string.add_by_url),
-            context.getString(Strings.string.filter_url_hint), trailingIcon = PreferenceIcon.Arrow) { addUrl(browser) }
-        views.empty.isVisible = visible.isEmpty()
-        // Reuse the rows so a toggle animates only the switch that was tapped.
-        if (views.added.childCount != visible.size) {
-            views.added.removeAllViews()
-            repeat(visible.size) { views.added.card().preference() }
-        }
-        visible.forEachIndexed { index, list ->
-            val downloading = list.id in status.downloading
-            val summary = if (downloading) context.getString(Strings.string.filter_downloading) else list.error ?: resources.getQuantityString(
-                Strings.plurals.filter_rules_prefix, list.ruleCount, number.format(list.ruleCount),
-            ) + if (list.updatedAt == 0L) context.getString(Strings.string.not_downloaded) else date.format(Date(list.updatedAt))
-            val row = (views.added.getChildAt(index) as ViewGroup).getChildAt(0) as PreferenceRow
-            row.bind(list.name, summary, checked = list.enabled, busy = downloading, key = list.id) {
-                perform { filters.setEnabled(list.id, !list.enabled) }
-            }
-        }
-        renderStatus()
-    }
-
-    private fun renderStatus() {
-        // The bar has its own fixed slot above the tabs, so it can show at once without moving the list.
-        if (status.downloading.isNotEmpty() || status.loading) views.loading.show() else views.loading.hide()
-        views.error.showMessage(error ?: status.error)
-        views.updateAll.root.bind(
-            context.getString(Strings.string.update_all),
-            // Until the first load ends the count is unknown, not zero.
-            if (status.loading && status.loaded == 0) context.getString(Strings.string.filters_preparing)
-            else resources.getQuantityString(Strings.plurals.loaded_rules_summary, status.loaded, number.format(status.loaded)),
-            trailingIcon = PreferenceIcon.Arrow, enabled = !status.loading,
-        ) { perform { filters.updateAll() } }
-        views.unsupported.showMessage(status.ignored.takeIf { it > 0 }?.let {
-            resources.getQuantityString(Strings.plurals.unsupported_rules_ignored, it, number.format(it))
-        })
-    }
-
-    private fun perform(block: suspend () -> Unit) {
-        action({ error = null; renderStatus() }, {
-            error = it.userMessage(resources) ?: context.getString(Strings.string.operation_failed)
-            renderStatus()
-        }, block)
-    }
-
-    private fun addUrl(browser: Boolean) {
-        val tab = if (browser) 1 else 0
-        showEditor(
-            target = if (browser) Editor.Browser else Editor.Dns,
-            title = if (browser) Strings.string.add_browser_filter else Strings.string.add_dns_filter,
-            hint = Strings.string.filter_url,
-            initial = urlDrafts[tab],
-            type = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI,
-            save = Strings.string.add_filter,
-            pending = Strings.string.adding,
-            fallback = Strings.string.filter_add_failed,
-            remember = { urlDrafts[tab] = it.orEmpty() },
-        ) { filters.addUrl(it, browser = browser) }
-    }
-
-    private fun editRules() {
-        showEditor(
-            target = Editor.Rules,
-            title = Strings.string.custom_rules,
-            hint = Strings.string.one_rule_per_line,
-            initial = customDraft ?: savedRules,
-            type = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,
-            save = Strings.string.save_rules,
-            pending = Strings.string.saving,
-            fallback = Strings.string.rules_save_failed,
-            remember = { customDraft = it },
-            help = Strings.string.custom_rules_help,
-        ) { filters.saveCustom(it) }
-    }
-
-    private fun showEditor(
-        target: Editor, title: Int, hint: Int, initial: String, type: Int, save: Int, pending: Int, fallback: Int,
-        remember: (String?) -> Unit, help: Int? = null, submit: suspend (String) -> Unit,
-    ) {
-        val sheet = FormSheet(context, context.getString(title))
-        help?.let { text ->
-            val row = sheet.content.preference()
-            row.bind(
-                context.getString(Strings.string.custom_rules_shared),
-                trailingIcon = PreferenceIcon.Info,
-            ) { showHelp(row.trailingIconView, text) }
-        }
-        val input = sheet.content.input(context.getString(hint), initial, type)
-        editor = target
-        activeInput = input.input
-        if (help != null) {
-            input.input.minLines = 3
-            input.input.maxLines = 8
-        }
-        var saved = false
-        val button = sheet.content.button(context.getString(save))
-        button.setOnClickListener {
-            val value = input.input.text.toString()
-            sheet.setBusy(true)
-            input.input.isEnabled = false
-            button.isEnabled = false
-            button.setText(pending)
-            action(
-                success = { saved = true; remember(null); sheet.dialog.dismiss() },
-                failure = {
-                    sheet.setBusy(false)
-                    input.input.isEnabled = true
-                    input.root.error = it.userMessage(resources) ?: context.getString(fallback)
-                    button.setText(save)
-                    button.isEnabled = true
-                },
-            ) { submit(value) }
-        }
-        sheet.dialog.setOnDismissListener {
-            if (!saved) remember(input.input.text.toString())
-            activeInput = null
-            editor = null
-        }
-        show(sheet.dialog)
-    }
-
-    override fun saveState() = super.saveState().apply {
-        scrollPositions[selected] = views.pageList.scrollY
-        putInt("tab", selected)
-        putIntArray("scrolls", scrollPositions.copyOf())
-        val urls = urlDrafts.copyOf()
-        val draft = activeInput?.text?.toString()
-        if (draft != null) when (editor) {
-            Editor.Dns -> urls[0] = draft
-            Editor.Browser -> urls[1] = draft
-            else -> Unit
-        }
-        putString("editor", editor?.name)
-        putStringArray("urls", urls)
-        val rules = if (editor == Editor.Rules) draft ?: customDraft else customDraft
-        // The persisted rules can be up to 1 MB. Keep the saved-state parcel small.
-        putString("rulesDraft", rules?.takeIf { it.length <= 64_000 })
-    }
-
-    private enum class Editor { Dns, Browser, Rules }
-}
-
-/** Index of the tab with actions shared by DNS and browser lists. */
+private const val BrowserTab = 1
+/** The tab with actions shared by DNS and browser lists. */
 private const val SharedTab = 2
+
+/** The persisted rules can be up to 1 MB. Larger drafts are not kept in the saved-state parcel. */
+private val DraftSaver = Saver<String?, String>(save = { it?.takeIf { text -> text.length <= 64_000 } }, restore = { it })
+
+@Composable
+fun FiltersScreen(
+    title: String,
+    filters: FilterRepository,
+    settings: SettingsRepository,
+    onCatalog: (browser: Boolean) -> Unit,
+) {
+    val strings = rememberAppStrings()
+    val messages = LocalAppMessages.current
+    val scope = rememberCoroutineScope()
+    val locale = strings.configuration.locales[0]
+    val date = remember(locale) { DateFormat.getDateTimeInstance(DateFormat.DEFAULT, DateFormat.DEFAULT, locale) }
+    val number = remember(locale) { NumberFormat.getIntegerInstance(locale) }
+    val lists by filters.lists.collectAsStateWithLifecycle(emptyList())
+    val status by filters.status.collectAsStateWithLifecycle()
+    val savedRules by settings.customRules.collectAsStateWithLifecycle("")
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+    val scrolls = List(3) { rememberLazyListState() }
+    var editor by rememberSaveable { mutableStateOf<Editor?>(null) }
+    var dnsUrl by rememberSaveable { mutableStateOf("") }
+    var browserUrl by rememberSaveable { mutableStateOf("") }
+    var rulesDraft by rememberSaveable(stateSaver = DraftSaver) { mutableStateOf(null) }
+    var editorError by rememberSaveable { mutableStateOf<String?>(null) }
+    var saving by remember { mutableStateOf(false) }
+
+    fun perform(block: suspend () -> Unit) {
+        scope.launch {
+            try {
+                block()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                messages.show(failure.userMessage(strings) ?: strings.getString(L10n.string.operation_failed))
+            }
+        }
+    }
+
+    fun open(target: Editor) {
+        editorError = null
+        editor = target
+    }
+
+    fun submit(fallback: Int, block: suspend () -> Unit) {
+        if (saving) return
+        saving = true
+        scope.launch {
+            try {
+                block()
+                editor = null
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                editorError = failure.userMessage(strings) ?: strings.getString(fallback)
+            } finally {
+                saving = false
+            }
+        }
+    }
+
+    AppPage(
+        title = title,
+        topContent = {
+            Column {
+                AppLoadingSlot(status.loading || status.downloading.isNotEmpty(), strings.getString(L10n.string.filters_loading))
+                AppContentTabs(
+                    listOf(L10n.string.filter_tab_dns, L10n.string.filter_tab_browser, L10n.string.filter_tab_manage).map(strings::getString),
+                    tab,
+                ) { tab = it }
+            }
+        },
+    ) {
+        AppTabContent(tab) { shown -> PageList(scrolls[shown]) {
+            val browser = shown == BrowserTab
+            status.error?.let { item(key = "error") { AppCard { AppText(it) } } }
+            if (shown == SharedTab) {
+                item(key = "shared") {
+                    AppPreferenceGroup {
+                        item {
+                            AppArrowPreference(
+                                strings.getString(L10n.string.update_all),
+                                // Until the first load ends the count is unknown, not zero.
+                                if (status.loading && status.loaded == 0) strings.getString(L10n.string.filters_preparing)
+                                else strings.getQuantityString(L10n.plurals.loaded_rules_summary, status.loaded, number.format(status.loaded)),
+                                enabled = !status.loading,
+                            ) { perform { filters.updateAll() } }
+                        }
+                        item {
+                            AppArrowPreference(
+                                strings.getString(L10n.string.custom_rules), strings.getString(L10n.string.custom_rules_shared),
+                            ) { open(Editor.Rules) }
+                        }
+                        if (status.ignored > 0) item {
+                            AppGroupContent {
+                                AppHint(strings.getQuantityString(
+                                    L10n.plurals.unsupported_rules_ignored, status.ignored, number.format(status.ignored),
+                                ))
+                            }
+                        }
+                    }
+                }
+                return@PageList
+            }
+            val visible = lists.filter { it.browser == browser }
+            item(key = "overview") {
+                AppPageHint(
+                    strings.getString(if (browser) L10n.string.browser_https_required else L10n.string.all_apps_dns_hint) + "\n" +
+                        strings.getQuantityString(L10n.plurals.lists_enabled, visible.size, visible.count { it.enabled }, visible.size),
+                )
+                AppPreferenceGroup {
+                    item {
+                        AppArrowPreference(
+                            strings.getString(L10n.string.choose_from_catalog),
+                            strings.getString(if (browser) L10n.string.adguard_browser_filters else L10n.string.adguard_dns_lists),
+                        ) { onCatalog(browser) }
+                    }
+                    item {
+                        AppArrowPreference(strings.getString(L10n.string.add_by_url), strings.getString(L10n.string.filter_url_hint)) {
+                            open(if (browser) Editor.Browser else Editor.Dns)
+                        }
+                    }
+                }
+                AppSectionTitle(strings.getString(L10n.string.added_lists))
+                if (visible.isEmpty()) AppCard {
+                    AppText(strings.getString(L10n.string.filters_empty))
+                    AppHint(strings.getString(L10n.string.filters_empty_hint))
+                }
+            }
+            items(visible, key = { it.id }, contentType = { "filter" }) { list ->
+                val downloading = list.id in status.downloading
+                AppPreferenceGroup {
+                    item {
+                        AppSwitchPreference(
+                            title = list.name,
+                            summary = if (downloading) strings.getString(L10n.string.filter_downloading) else list.error
+                                ?: (strings.getQuantityString(L10n.plurals.filter_rules_prefix, list.ruleCount, number.format(list.ruleCount)) +
+                                    if (list.updatedAt == 0L) strings.getString(L10n.string.not_downloaded) else date.format(Date(list.updatedAt))),
+                            checked = list.enabled,
+                            loading = downloading,
+                        ) { enable -> perform { filters.setEnabled(list.id, enable) } }
+                    }
+                }
+            }
+        } }
+
+        AppBottomSheet(
+            value = editor,
+            title = {
+                strings.getString(when (it) {
+                    Editor.Dns -> L10n.string.add_dns_filter
+                    Editor.Browser -> L10n.string.add_browser_filter
+                    Editor.Rules -> L10n.string.custom_rules
+                })
+            },
+            onDismiss = { editor = null },
+            locked = saving,
+        ) { target ->
+            if (target == Editor.Rules) {
+                AppHint(strings.getString(L10n.string.custom_rules_help))
+                AppTextInput(
+                    value = rulesDraft ?: savedRules,
+                    label = strings.getString(L10n.string.one_rule_per_line),
+                    multiline = true,
+                    enabled = !saving,
+                    error = editorError,
+                    keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
+                ) {
+                    rulesDraft = it
+                    editorError = null
+                }
+                AppAction(strings.getString(if (saving) L10n.string.saving else L10n.string.save_rules), primary = true, enabled = !saving) {
+                    submit(L10n.string.rules_save_failed) {
+                        filters.saveCustom(rulesDraft ?: savedRules)
+                        rulesDraft = null
+                    }
+                }
+            } else {
+                val forBrowser = target == Editor.Browser
+                AppTextInput(
+                    value = if (forBrowser) browserUrl else dnsUrl,
+                    label = strings.getString(L10n.string.filter_url),
+                    enabled = !saving,
+                    error = editorError,
+                    keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Uri),
+                ) {
+                    if (forBrowser) browserUrl = it else dnsUrl = it
+                    editorError = null
+                }
+                AppAction(strings.getString(if (saving) L10n.string.adding else L10n.string.add_filter), primary = true, enabled = !saving) {
+                    submit(L10n.string.filter_add_failed) {
+                        filters.addUrl(if (forBrowser) browserUrl else dnsUrl, browser = forBrowser)
+                        if (forBrowser) browserUrl = "" else dnsUrl = ""
+                    }
+                }
+            }
+        }
+    }
+}

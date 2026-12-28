@@ -2,6 +2,8 @@
 agp = "9.5.0"
 kotlin = "2.4.21"
 ksp = "2.3.13"
+coui = "2.3.0"
+composeBom = "2026.09.00"
 activity = "1.13.0"
 lifecycle = "2.11.0"
 coroutines = "1.11.0"
@@ -10,6 +12,8 @@ room = "2.8.5"
 datastore = "1.3.0"
 work = "2.12.0"
 paging = "3.5.3"
+navigation3 = "1.2.1"
+serialization = "1.12.0"
 junit = "4.13.2"
 androidxJunit = "1.3.0"
 espresso = "3.7.0"
@@ -19,13 +23,22 @@ uiautomator = "2.4.1"
 mpandroidchart = "v4.0.1"
 
 [libraries]
-mpandroidchart = { module = "com.github.PhilJay.MPAndroidChart:MPChartLib", version.ref = "mpandroidchart" }
-androidx-activity = { module = "androidx.activity:activity", version.ref = "activity" }
-androidx-lifecycle-runtime-ktx = { module = "androidx.lifecycle:lifecycle-runtime-ktx", version.ref = "lifecycle" }
-androidx-dynamicanimation = { module = "androidx.dynamicanimation:dynamicanimation", version = "1.1.0" }
-androidx-recyclerview = { module = "androidx.recyclerview:recyclerview", version = "1.4.0" }
-androidx-paging-runtime = { module = "androidx.paging:paging-runtime", version.ref = "paging" }
-material = { module = "com.google.android.material:material", version = "1.13.0" }
+mpandroidchart = { module = "com.github.PhilJay.MPAndroidChart:MPChartCompose", version.ref = "mpandroidchart" }
+coui-ui = { module = "io.github.suqi8.coui.kmp:coui-ui", version.ref = "coui" }
+coui-preference = { module = "io.github.suqi8.coui.kmp:coui-preference", version.ref = "coui" }
+coui-icons = { module = "io.github.suqi8.coui.kmp:coui-icons", version.ref = "coui" }
+coui-blur = { module = "io.github.suqi8.coui.kmp:coui-blur", version.ref = "coui" }
+coui-navigation3-ui = { module = "io.github.suqi8.coui.kmp:coui-navigation3-ui", version.ref = "coui" }
+androidx-compose-bom = { module = "androidx.compose:compose-bom", version.ref = "composeBom" }
+androidx-compose-ui = { module = "androidx.compose.ui:ui" }
+androidx-compose-foundation = { module = "androidx.compose.foundation:foundation" }
+androidx-compose-ui-test-junit4 = { module = "androidx.compose.ui:ui-test-junit4" }
+androidx-compose-ui-test-manifest = { module = "androidx.compose.ui:ui-test-manifest" }
+androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activity" }
+androidx-lifecycle-runtime-compose = { module = "androidx.lifecycle:lifecycle-runtime-compose", version.ref = "lifecycle" }
+androidx-navigation3-runtime = { module = "androidx.navigation3:navigation3-runtime", version.ref = "navigation3" }
+androidx-paging-compose = { module = "androidx.paging:paging-compose", version.ref = "paging" }
+kotlinx-serialization-core = { module = "org.jetbrains.kotlinx:kotlinx-serialization-core", version.ref = "serialization" }
 androidx-benchmark-macro-junit4 = { module = "androidx.benchmark:benchmark-macro-junit4", version.ref = "benchmark" }
 androidx-profileinstaller = { module = "androidx.profileinstaller:profileinstaller", version.ref = "profileinstaller" }
 androidx-uiautomator = { module = "androidx.test.uiautomator:uiautomator", version.ref = "uiautomator" }
@@ -48,5 +61,7 @@ android-test = { id = "com.android.test", version.ref = "agp" }
 androidx-baselineprofile = { id = "androidx.baselineprofile", version.ref = "benchmark" }
 android-application = { id = "com.android.application", version.ref = "agp" }
 android-library = { id = "com.android.library", version.ref = "agp" }
+kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
+kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
 ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }
 hilt = { id = "com.google.dagger.hilt.android", version.ref = "hilt" }

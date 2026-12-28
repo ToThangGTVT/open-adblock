@@ -1,9 +1,0 @@
-<com.utc.color.blockads.core.designsystem.ListEntranceLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:layout_width="match_parent" android:layout_height="wrap_content">
-    <!-- The card's bottom margin is the row gap; it lives inside the entrance slot. -->
-    <LinearLayout
-        android:id="@+id/query_row"
-        android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" style="@style/BlockAds.CardColumn">
-        <include android:id="@+id/identity" layout="@layout/preference_row" />
-    </LinearLayout>
-</com.utc.color.blockads.core.designsystem.ListEntranceLayout>

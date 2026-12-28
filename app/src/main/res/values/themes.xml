@@ -1,3 +1,7 @@
 <resources>
-    <style name="Theme.BlockAds" parent="Theme.BlockAds.Views" />
+    <!-- Only the window before the first Compose frame; COUITheme draws everything after it. -->
+    <style name="Theme.BlockAds" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/window_background</item>
+    </style>
+    <color name="window_background">#F0F1F2</color>
 </resources>

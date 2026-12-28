@@ -4,16 +4,16 @@ Current Android dependencies and license records from earlier development phases
 
 | Dependency | Version | License | Source |
 | --- | --- | --- | --- |
-| COUI icons, switch, segmented tabs, bottom sheet and tooltip | 1.1.0 | Apache-2.0 | https://github.com/suqi8/coui/blob/main/LICENSE |
-| Material Components for Android | 1.13.0 | Apache-2.0 | https://github.com/material-components/material-components-android/blob/1.13.0/LICENSE |
-| AndroidX Activity, Lifecycle, RecyclerView, Room, DataStore, WorkManager, Paging | version catalog | Apache-2.0 | https://android.googlesource.com/platform/frameworks/support/+/androidx-main/LICENSE.txt |
-| Kotlin, Coroutines | version catalog | Apache-2.0 | https://github.com/JetBrains/kotlin/blob/master/license/LICENSE.txt |
+| COUI ui, preference, icons, blur and navigation3-ui | 2.3.0 | Apache-2.0 | https://github.com/suqi8/coui/blob/main/LICENSE |
+| MaterialKolor / Material Color Utilities, via COUI | COUI transitive | Apache-2.0 | https://github.com/jordond/MaterialKolor/blob/main/LICENSE |
+| AndroidX Compose, Activity, Lifecycle, Navigation3, Room, DataStore, WorkManager, Paging | version catalog | Apache-2.0 | https://android.googlesource.com/platform/frameworks/support/+/androidx-main/LICENSE.txt |
+| Kotlin, Coroutines, Serialization | version catalog | Apache-2.0 | https://github.com/JetBrains/kotlin/blob/master/license/LICENSE.txt |
 | Rust standard library | 1.99.1 | MIT OR Apache-2.0 (plus bundled third-party notices) | https://github.com/rust-lang/rust/blob/1.99.1/COPYRIGHT |
 | jni | 0.21.1 | MIT OR Apache-2.0 | https://github.com/jni-rs/jni-rs/tree/v0.21.1 |
 | Dagger / Hilt | 2.60.1 | Apache-2.0 | https://github.com/google/dagger/blob/master/LICENSE.txt |
 | JUnit | 4.13.2 | EPL-1.0 | https://github.com/junit-team/junit4/blob/main/LICENSE-junit.txt |
 
-License texts for JNI and the COUI ports are in `licenses/`.
+License texts for JNI and COUI (including its Miuix attribution) are in `licenses/`.
 
 Network stack, DNS and rule-engine crates are not selected in Phase 0. Their
 licenses and transitive dependencies require review before Phase 1/2. Native code
@@ -335,8 +335,8 @@ packet payload can be printed by netstack diagnostic calls.
 
 ## Chart and profile dependencies
 
-MPAndroidChart **v4.0.1**, `com.github.PhilJay.MPAndroidChart:MPChartLib:v4.0.1`,
-uses Apache-2.0. The license and notice are in `licenses/`. The shared chart View
+MPAndroidChart **v4.0.1**, `com.github.PhilJay.MPAndroidChart:MPChartCompose:v4.0.1`,
+uses Apache-2.0. The license and notice are in `licenses/`. The shared chart
 lives in `core/designsystem`. JitPack is restricted to the MPAndroidChart group.
 AndroidX Benchmark, ProfileInstaller and UIAutomator also use Apache-2.0.
 

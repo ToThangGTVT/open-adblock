@@ -1,8 +1,14 @@
 package com.utc.color.blockads
 
 import android.os.Bundle
-import android.widget.TextView
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.lifecycle.lifecycleScope
 import com.utc.color.blockads.core.data.QueryDatabase
 import com.utc.color.blockads.core.data.QueryEntity
@@ -19,8 +25,8 @@ class ProfileSeedActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContentView(R.layout.activity_profile_seed)
-        val status = findViewById<TextView>(R.id.profile_status)
+        var status by mutableStateOf("PROFILE_PREPARING")
+        setContent { BasicText(status, Modifier.safeDrawingPadding()) }
         lifecycleScope.launch {
             withContext(Dispatchers.IO) {
                 database.queries().clearLogs()
@@ -37,7 +43,7 @@ class ProfileSeedActivity : ComponentActivity() {
                     },
                 )
             }
-            status.text = "PROFILE_READY"
+            status = "PROFILE_READY"
         }
     }
 }

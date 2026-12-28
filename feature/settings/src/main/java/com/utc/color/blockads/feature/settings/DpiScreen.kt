@@ -1,122 +1,132 @@
 package com.utc.color.blockads.feature.settings
 
-import android.os.Bundle
-import android.text.InputType
-import android.view.ViewGroup
-import androidx.activity.ComponentActivity
-import androidx.core.view.isVisible
-import com.google.android.material.slider.Slider
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.utc.color.blockads.core.common.DpiMode
 import com.utc.color.blockads.core.common.DpiSettings
 import com.utc.color.blockads.core.common.label
 import com.utc.color.blockads.core.common.userMessage
 import com.utc.color.blockads.core.data.SettingsRepository
-import com.utc.color.blockads.core.designsystem.PreferenceIcon
-import com.utc.color.blockads.core.designsystem.Screen
-import com.utc.color.blockads.core.designsystem.choiceSheet
-import com.utc.color.blockads.core.designsystem.inflater
-import com.utc.color.blockads.core.designsystem.showMessage
-import com.utc.color.blockads.feature.settings.databinding.ScreenDpiBinding
-import com.utc.color.blockads.core.common.R as Strings
+import com.utc.color.blockads.core.designsystem.AppAction
+import com.utc.color.blockads.core.designsystem.AppCard
+import com.utc.color.blockads.core.designsystem.AppChoicePreference
+import com.utc.color.blockads.core.designsystem.AppHint
+import com.utc.color.blockads.core.designsystem.AppPage
+import com.utc.color.blockads.core.designsystem.AppPreferenceGroup
+import com.utc.color.blockads.core.designsystem.AppSectionTitle
+import com.utc.color.blockads.core.designsystem.AppSliderPreference
+import com.utc.color.blockads.core.designsystem.AppSwitchPreference
+import com.utc.color.blockads.core.designsystem.AppTextInput
+import com.utc.color.blockads.core.designsystem.LocalAppMessages
+import com.utc.color.blockads.core.designsystem.PageList
+import com.utc.color.blockads.core.designsystem.rememberAppStrings
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import com.utc.color.blockads.core.common.R as L10n
 
 /**
  * Goodbye DPI options, kept short on purpose: on/off, Standard or Strong, the decoy TTL for
  * Strong, and an optional site list. The engine supports every GoodbyeDPI switch, but the
  * presets are all most people need.
  */
-class DpiScreen private constructor(
-    activity: ComponentActivity,
-    private val views: ScreenDpiBinding,
-    state: Bundle,
-    private val settings: SettingsRepository,
-    private val onEnable: () -> Unit,
-) : Screen(activity, views.root) {
-    constructor(
-        activity: ComponentActivity, parent: ViewGroup, state: Bundle, settings: SettingsRepository, onEnable: () -> Unit,
-    ) : this(activity, ScreenDpiBinding.inflate(parent.inflater, parent, false), state, settings, onEnable)
+@Composable
+fun DpiScreen(title: String, settings: SettingsRepository, onBack: () -> Unit, onEnable: () -> Unit) {
+    val strings = rememberAppStrings()
+    val messages = LocalAppMessages.current
+    val scope = rememberCoroutineScope()
+    val dpi by settings.dpi.collectAsStateWithLifecycle(DpiSettings())
+    // Null while the field or slider shows the saved value.
+    var sitesDraft by rememberSaveable { mutableStateOf<String?>(null) }
+    var ttlDraft by remember(dpi.fakeTtl) { mutableStateOf<Int?>(null) }
+    val modes = listOf(DpiMode.Basic, DpiMode.Strong)
 
-    private var dpi = DpiSettings()
-    private var loaded = false
-    private var dragging = false
-    private val draftSites = state.getString("sites")
-
-    init {
-        views.sites.root.hint = context.getString(Strings.string.dpi_sites)
-        views.sites.input.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or
-            InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS or InputType.TYPE_TEXT_VARIATION_URI
-        views.sites.input.minLines = 3
-        views.saveSites.setOnClickListener {
-            val text = views.sites.input.text.toString()
-            perform(Strings.string.dpi_sites_saved) {
-                val sites = DpiSettings.parseSites(text)
-                settings.updateDpi { it.copy(blacklist = sites) }
+    fun perform(success: Int? = null, block: suspend () -> Unit) {
+        scope.launch {
+            try {
+                block()
+                success?.let { messages.show(strings.getString(it)) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                messages.show(failure.userMessage(strings) ?: strings.getString(L10n.string.settings_action_failed))
             }
-        }
-        views.fakeTtlSlider.setLabelFormatter { it.toInt().toString() }
-        views.fakeTtlSlider.addOnChangeListener { _, value, _ -> renderTtl(value.toInt()) }
-        views.fakeTtlSlider.addOnSliderTouchListener(object : Slider.OnSliderTouchListener {
-            override fun onStartTrackingTouch(slider: Slider) {
-                dragging = true
-            }
-
-            override fun onStopTrackingTouch(slider: Slider) {
-                dragging = false
-                val ttl = slider.value.toInt()
-                perform { settings.updateDpi { it.copy(fakeTtl = ttl) } }
-            }
-        })
-        observe(settings.dpi) { render(it) }
-    }
-
-    private fun render(value: DpiSettings) {
-        if (!loaded) views.sites.input.setText(draftSites ?: value.blacklist.joinToString("\n"))
-        else if (value.blacklist != dpi.blacklist) views.sites.input.setText(value.blacklist.joinToString("\n"))
-        loaded = true
-        dpi = value
-
-        views.dpiEnabled.root.bind(context.getString(Strings.string.home_dpi_bypass),
-            context.getString(Strings.string.home_dpi_description), checked = value.enabled) {
-            val enable = !value.enabled
-            perform {
-                settings.updateDpi { it.copy(enabled = enable) }
-                // Only after saving: turning protection on re-inflates the shell and closes this screen.
-                if (enable) onEnable()
-            }
-        }
-        val mode = value.mode
-        val modes = listOf(DpiMode.Basic, DpiMode.Strong)
-        val title = context.getString(Strings.string.dpi_mode)
-        views.dpiMode.root.bind(title, context.getString(mode.label), trailingIcon = PreferenceIcon.Dropdown) {
-            show(choiceSheet(context, title, modes.map { context.getString(it.label) }, modes.indexOf(mode),
-                { context.getString(modes[it].description) }) { index ->
-                perform { settings.updateDpi(modes[index]::apply) }
-            })
-        }
-        views.fakeTtl.isVisible = value.fake
-        if (!dragging) {
-            views.fakeTtlSlider.value = value.fakeTtl.toFloat()
-            renderTtl(value.fakeTtl)
         }
     }
 
-    private fun renderTtl(ttl: Int) {
-        views.fakeTtlLabel.text = context.getString(Strings.string.dpi_fake_ttl_value, ttl)
-    }
-
-    private fun perform(message: Int? = null, block: suspend () -> Unit) {
-        action({ views.feedback.showMessage(message?.let(context::getString)) }, {
-            views.feedback.showMessage(it.userMessage(resources) ?: context.getString(Strings.string.settings_action_failed))
-        }, block)
-    }
-
-    override fun saveState() = super.saveState().apply {
-        val text = views.sites.input.text.toString()
-        putString("sites", text.takeIf { loaded && it != dpi.blacklist.joinToString("\n") })
+    AppPage(title = title, onBack = onBack) {
+        PageList {
+            item(key = "options") {
+                AppPreferenceGroup {
+                    item {
+                        AppSwitchPreference(
+                            title = strings.getString(L10n.string.home_dpi_bypass),
+                            summary = strings.getString(L10n.string.home_dpi_description),
+                            checked = dpi.enabled,
+                        ) { enable ->
+                            perform {
+                                settings.updateDpi { it.copy(enabled = enable) }
+                                if (enable) onEnable()
+                            }
+                        }
+                    }
+                    item {
+                        // Settings matching no preset still show their name; it is not offered for picking.
+                        val shown = if (dpi.mode in modes) modes else modes + dpi.mode
+                        AppChoicePreference(
+                            title = strings.getString(L10n.string.dpi_mode),
+                            entries = shown.map { strings.getString(it.label) },
+                            selected = shown.indexOf(dpi.mode),
+                            entrySummary = { index -> shown[index].description?.let(strings::getString) },
+                        ) { index -> perform { settings.updateDpi(shown[index]::apply) } }
+                    }
+                    if (dpi.fake) item {
+                        val ttl = ttlDraft ?: dpi.fakeTtl
+                        AppSliderPreference(
+                            title = strings.getString(L10n.string.dpi_fake_ttl_value, ttl),
+                            summary = strings.getString(L10n.string.dpi_fake_ttl_hint),
+                            value = ttl,
+                            range = DpiSettings.TTLS.first()..DpiSettings.TTLS.last(),
+                            onValueChange = { ttlDraft = it },
+                            onFinished = { ttlDraft?.let { chosen -> perform { settings.updateDpi { it.copy(fakeTtl = chosen) } } } },
+                        )
+                    }
+                }
+            }
+            item(key = "sites") {
+                AppSectionTitle(strings.getString(L10n.string.dpi_section_sites))
+                AppCard {
+                    AppHint(strings.getString(L10n.string.dpi_sites_hint))
+                    val sites = sitesDraft ?: dpi.blacklist.joinToString("\n")
+                    AppTextInput(
+                        value = sites,
+                        label = strings.getString(L10n.string.dpi_sites),
+                        multiline = true,
+                        keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Uri),
+                    ) { sitesDraft = it }
+                    AppAction(strings.getString(L10n.string.save), primary = true) {
+                        perform(L10n.string.dpi_sites_saved) {
+                            val parsed = DpiSettings.parseSites(sites)
+                            settings.updateDpi { it.copy(blacklist = parsed) }
+                            sitesDraft = null
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
-private val DpiMode.description: Int
+private val DpiMode.description: Int?
     get() = when (this) {
-        DpiMode.Strong -> Strings.string.dpi_mode_strong_hint
-        else -> Strings.string.dpi_mode_basic_hint
+        DpiMode.Basic -> L10n.string.dpi_mode_basic_hint
+        DpiMode.Strong -> L10n.string.dpi_mode_strong_hint
+        DpiMode.Custom -> null
     }

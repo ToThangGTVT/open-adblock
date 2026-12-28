@@ -1,25 +1,33 @@
 package com.utc.color.blockads.feature.filters
 
-import android.os.Bundle
-import android.view.ViewGroup
-import androidx.activity.ComponentActivity
-import androidx.core.view.isVisible
-import androidx.recyclerview.widget.LinearLayoutManager
-import androidx.recyclerview.widget.RecyclerView
-import com.utc.color.blockads.core.common.FilterList
+import androidx.compose.foundation.lazy.items
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.utc.color.blockads.core.common.userMessage
-import com.utc.color.blockads.core.designsystem.PreferenceRow
-import com.utc.color.blockads.core.designsystem.RowAdapter
-import com.utc.color.blockads.core.designsystem.PreferenceIcon
-import com.utc.color.blockads.core.designsystem.Screen
-import com.utc.color.blockads.core.designsystem.inflater
-import com.utc.color.blockads.core.designsystem.showMessage
+import com.utc.color.blockads.core.designsystem.AppAction
+import com.utc.color.blockads.core.designsystem.AppArrowPreference
+import com.utc.color.blockads.core.designsystem.AppCard
+import com.utc.color.blockads.core.designsystem.AppHint
+import com.utc.color.blockads.core.designsystem.AppPage
+import com.utc.color.blockads.core.designsystem.AppPreferenceGroup
+import com.utc.color.blockads.core.designsystem.AppSwitchPreference
+import com.utc.color.blockads.core.designsystem.LocalAppMessages
+import com.utc.color.blockads.core.designsystem.PageList
+import com.utc.color.blockads.core.designsystem.rememberAppStrings
 import com.utc.color.blockads.core.filter.CatalogEntry
 import com.utc.color.blockads.core.filter.CatalogSource
 import com.utc.color.blockads.core.filter.FilterRepository
-import com.utc.color.blockads.feature.filters.databinding.ScreenCatalogBinding
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 import com.utc.color.blockads.core.common.R as L10n
-import com.utc.color.blockads.core.designsystem.R as Design
 
 /** Registry groupId → title and summary, in AdGuard Home's order. */
 private val dnsGroups =
@@ -42,133 +50,98 @@ private val browserGroups =
         Triple(7, L10n.string.group_language, L10n.string.group_language_summary),
     )
 
-class FilterCatalogScreen private constructor(
-    activity: ComponentActivity,
-    private val views: ScreenCatalogBinding,
-    state: Bundle,
-    private val filters: FilterRepository,
-    private val source: CatalogSource,
-) : Screen(activity, views.root) {
-    constructor(
-        activity: ComponentActivity, parent: ViewGroup, state: Bundle, filters: FilterRepository, source: CatalogSource,
-    ) : this(activity, ScreenCatalogBinding.inflate(parent.inflater, parent, false), state, filters, source)
-
-    private val groups = if (source.browser) browserGroups else dnsGroups
-    private val language = resources.configuration.locales[0].language
-    private val expanded = state.getIntArray("expanded")?.toMutableSet() ?: mutableSetOf()
-    private var entries: Map<Int, List<CatalogEntry>>? = null
-    private var added = emptyMap<String, FilterList>()
-    private val pending = mutableSetOf<String>()
-    private val adapter = RowAdapter(
-        key = { row: CatalogRow -> row.key },
-        create = { parent ->
-            val row = parent.inflater.inflate(Design.layout.preference_row, parent, false) as PreferenceRow
-            row.setBackgroundResource(Design.drawable.bg_card)
-            CatalogHolder(row)
-        },
-        bind = ::bindRow,
-    )
-
-    init {
-        views.catalogList.layoutManager = LinearLayoutManager(context)
-        views.catalogList.adapter = adapter
-        views.retry.setOnClickListener { load() }
-        observe(filters.lists) {
-            added = it.filter { list -> list.browser == source.browser }.associateBy(FilterList::url)
-            render()
+@Composable
+fun FilterCatalogScreen(title: String, filters: FilterRepository, source: CatalogSource, onBack: () -> Unit) {
+    val strings = rememberAppStrings()
+    val messages = LocalAppMessages.current
+    val scope = rememberCoroutineScope()
+    val lists by filters.lists.collectAsStateWithLifecycle(emptyList())
+    val language = strings.configuration.locales[0].language
+    var catalog by remember { mutableStateOf<List<CatalogEntry>?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var attempt by remember { mutableIntStateOf(0) }
+    var expanded by rememberSaveable { mutableStateOf(emptyList<Int>()) }
+    var pending by remember { mutableStateOf(emptySet<String>()) }
+    LaunchedEffect(attempt) {
+        error = null
+        try {
+            catalog = filters.catalog(source)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            error = failure.userMessage(strings) ?: strings.getString(L10n.string.catalog_load_failed)
         }
-        load()
+    }
+    val added = remember(lists) { lists.filter { it.browser == source.browser }.associateBy { it.url } }
+    // The device language's lists come first, as the extension suggests them.
+    val grouped = remember(catalog, language) {
+        catalog.orEmpty().sortedBy { language !in it.languages }.groupBy { it.group }
     }
 
-    private fun load() {
-        views.retry.isVisible = false
-        views.error.showMessage(context.getString(L10n.string.loading))
-        action(failure = {
-            views.error.showMessage(it.userMessage(resources) ?: context.getString(L10n.string.catalog_load_failed))
-            views.retry.isVisible = true
-        }) {
-            entries = filters.catalog(source).sortedBy { language !in it.languages }.groupBy { it.group }
-            views.error.showMessage(null)
-            render()
+    fun toggle(entry: CatalogEntry, enable: Boolean) {
+        if (entry.url in pending) return
+        pending = pending + entry.url
+        scope.launch {
+            try {
+                val list = added[entry.url]
+                when {
+                    !enable -> list?.let { filters.remove(it.id) }
+                    list != null -> filters.setEnabled(list.id, true)
+                    else -> filters.addUrl(entry.url, entry.name, browser = source.browser)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                messages.show(failure.userMessage(strings) ?: strings.getString(L10n.string.operation_failed))
+            } finally {
+                pending = pending - entry.url
+            }
         }
     }
 
-    private fun render() {
-        val catalog = entries ?: return
-        adapter.submitList(buildList {
-            for ((id, label, description) in groups) {
-                val group = catalog[id].orEmpty()
+    AppPage(title = title, onBack = onBack) {
+        PageList {
+            if (catalog == null) item(key = "status") {
+                AppCard {
+                    AppHint(error ?: strings.getString(L10n.string.loading))
+                    if (error != null) AppAction(strings.getString(L10n.string.retry)) { attempt++ }
+                }
+            }
+            for ((id, label, description) in if (source.browser) browserGroups else dnsGroups) {
+                val group = grouped[id].orEmpty()
                 if (group.isEmpty()) continue
-                val enabled = group.count { added[it.url]?.enabled == true }
-                val summary = context.getString(description)
-                add(CatalogRow.Group(id, context.getString(label),
-                    if (enabled == 0) summary else context.getString(L10n.string.catalog_group_active, summary, enabled),
-                    id in expanded,
-                ))
-                if (id in expanded) group.forEach { entry ->
+                val active = group.count { added[it.url]?.enabled == true }
+                val summary = strings.getString(description)
+                item(key = id, contentType = "group") {
+                    AppPreferenceGroup {
+                        item {
+                            AppArrowPreference(
+                                strings.getString(label),
+                                if (active == 0) summary else strings.getString(L10n.string.catalog_group_active, summary, active),
+                            ) { expanded = if (id in expanded) expanded - id else expanded + id }
+                        }
+                    }
+                }
+                if (id in expanded) items(group, key = { it.url }, contentType = { "entry" }) { entry ->
+                    val busy = entry.url in pending
                     val details = listOfNotNull(
-                        context.getString(L10n.string.recommended).takeIf {
+                        strings.getString(L10n.string.recommended).takeIf {
                             entry.recommended && (entry.languages.isEmpty() || language in entry.languages)
                         },
                         entry.languages.takeIf { it.isNotEmpty() }?.joinToString(", "),
-                    ).joinToString(" · ")
-                    add(CatalogRow.Entry(entry, details, added[entry.url]?.enabled == true, entry.url in pending))
-                }
-            }
-        })
-    }
-
-    private fun bindRow(holder: CatalogHolder, row: CatalogRow) {
-        when (row) {
-            is CatalogRow.Group -> {
-                holder.row.isSelected = row.expanded
-                holder.row.bind(row.title, row.summary, trailingIcon = PreferenceIcon.Arrow) {
-                    if (!expanded.add(row.id)) expanded.remove(row.id)
-                    render()
-                }
-            }
-            is CatalogRow.Entry -> {
-                holder.row.isSelected = false
-                val summary = if (row.pending) context.getString(L10n.string.filter_downloading) else row.summary
-                holder.row.bind(row.entry.name, summary, checked = row.checked, enabled = !row.pending,
-                    busy = row.pending, key = row.entry.url) {
-                    toggle(row.entry, !row.checked)
+                    ).joinToString(" · ").ifEmpty { null }
+                    AppPreferenceGroup {
+                        item {
+                            AppSwitchPreference(
+                                title = entry.name,
+                                summary = if (busy) strings.getString(L10n.string.filter_downloading) else details,
+                                checked = added[entry.url]?.enabled == true,
+                                loading = busy,
+                            ) { toggle(entry, it) }
+                        }
+                    }
                 }
             }
         }
-    }
-
-    private fun toggle(entry: CatalogEntry, enabled: Boolean) {
-        if (!pending.add(entry.url)) return
-        render()
-        action(
-            success = { pending.remove(entry.url); views.error.showMessage(null); render() },
-            failure = {
-                pending.remove(entry.url)
-                views.error.showMessage(it.userMessage(resources) ?: context.getString(L10n.string.operation_failed))
-                render()
-            },
-        ) {
-            val list = added[entry.url]
-            when {
-                !enabled -> list?.let { filters.remove(it.id) }
-                list != null -> filters.setEnabled(list.id, true)
-                else -> filters.addUrl(entry.url, entry.name, browser = source.browser)
-            }
-        }
-    }
-
-    override fun saveState() = super.saveState().apply { putIntArray("expanded", expanded.toIntArray()) }
-}
-
-private class CatalogHolder(val row: PreferenceRow) : RecyclerView.ViewHolder(row)
-
-private sealed interface CatalogRow {
-    val key: Any
-    data class Group(val id: Int, val title: String, val summary: String, val expanded: Boolean) : CatalogRow {
-        override val key get() = id
-    }
-    data class Entry(val entry: CatalogEntry, val summary: String, val checked: Boolean, val pending: Boolean) : CatalogRow {
-        override val key get() = entry.url
     }
 }
