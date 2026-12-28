@@ -23,7 +23,8 @@
 - `nativecore/src/udp`: drop UDP/443 trước tạo socket, gộp event theo flow để tránh
   flood log. Chỉ drop cho app đang lọc HTTPS (đã chọn, có CA), trừ host
   proxy không giải mã (nhạy cảm, pinning); app khác giữ HTTP/3 vì chặn DNS vẫn áp
-  dụng như với TCP. Tắt QUIC policy hoặc app bỏ qua lọc sẽ relay UDP bình thường.
+  dụng như với TCP. Tắt QUIC policy thì QUIC được lọc theo SNI (`udp/quic.rs`);
+  app bỏ qua lọc relay UDP bình thường.
 - `core/data/AppsRepository`, SettingsRepository: apps có INTERNET permission,
   async icon LRU 8 MiB, theo dõi package add/remove/change. Ba mode DataStore;
   app chung UID dùng chung mode vì Android không tách được socket của từng package.

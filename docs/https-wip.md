@@ -318,5 +318,16 @@ Trước đây **Chặn QUIC** drop UDP/443 của mọi app không bỏ qua lọ
 app đang lọc HTTPS (`mitm::filters_app`: đã bật, app được chọn, có CA) và host không
 thuộc loại proxy luôn bỏ qua (nhạy cảm, pinning; tra theo reverse DNS, không tra
 được thì vẫn drop). App khác như YouTube, Instagram giữ HTTP/3: chặn quảng cáo của
-chúng dựa vào DNS, hoạt động như nhau với QUIC hay TCP. Đổi lại, app khác dùng
-IP cứng hoặc DoH riêng qua QUIC không còn bị chặn theo SNI như khi đi TCP.
+chúng dựa vào DNS, hoạt động như nhau với QUIC hay TCP.
+
+## Lọc QUIC theo tên miền
+
+QUIC không bị drop ở trên được lọc theo SNI như TLS qua TCP (`udp/quic.rs`), kể cả khi app
+dùng IP cứng hoặc DoH riêng. Lõi giữ các datagram đầu của flow UDP/443 (tối đa 8) tới khi
+đọc đủ ClientHello trong gói Initial (QUIC v1/v2), rồi áp quy tắc: bị chặn thì drop và không
+mở socket, được phép thì chuyển tiếp nguyên byte. Không đọc được SNI thì dùng domain từ DNS
+hoặc IP. Mỗi kết nối QUIC có SNI ghi một dòng `QUIC` trong nhật ký. App bỏ qua lọc không bị xét.
+
+Chỉ thấy tên miền: không lọc theo path, không ẩn phần tử, và với ECH chỉ thấy tên ngoài.
+Không giải mã HTTP/3 vì Chrome chỉ nhận CA công khai qua QUIC, Firefox mặc định cũng tắt
+HTTP/3 khi có CA người dùng; muốn lọc đầy đủ các trình duyệt này thì giữ **Chặn QUIC** bật.

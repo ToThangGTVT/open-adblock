@@ -30,7 +30,7 @@ mới xóa node. Không cần extension hoặc root, nhưng trình duyệt phả
    cosmetic phải thêm vào **Bộ lọc trình duyệt**; danh sách DNS bỏ qua quy tắc ẩn
    phần tử.
 4. Bật VPN, giữ **Cài đặt → Chặn QUIC** bật để Chrome dùng HTTPS qua TCP. Công tắc
-   chỉ áp dụng cho app đang lọc HTTPS; app khác vẫn dùng HTTP/3.
+   chỉ áp dụng cho app đang lọc HTTPS; app khác vẫn dùng HTTP/3, lọc theo tên miền.
    Tải lại trang. Nội dung có sẵn trong cache/service worker có thể cần xóa cache
    của website để tải lại qua proxy.
 
