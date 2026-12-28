@@ -227,7 +227,7 @@ class FilterRepository(
             error
         }
 
-    /** Failed `require`/`check` (lists too large, invalid custom rules) fail again unchanged. */
+    /** Failed `require`/`check` (e.g. invalid custom rules) fail again unchanged. */
     private fun Throwable.isTransient() =
         this !is IllegalArgumentException && this !is IllegalStateException
 
@@ -264,18 +264,19 @@ class FilterRepository(
 
     private suspend fun reload() = compileLock.withLock {
         _status.update { it.copy(loading = true, error = null) }
-        val active = lists.first().filter { it.enabled }
-        require(active.sumOf { file(it.id).length() } <= 32L * 1024 * 1024) {
-            context.getString(L10n.string.enabled_filters_too_large)
-        }
-        fun files(browser: Boolean) =
-            active.filter { it.browser == browser }.map { file(it.id) }.filter { it.exists() }
+        val downloaded = lists.first().filter { it.enabled && file(it.id).exists() }
+        // Lists grow upstream, so an update alone can pass the limit. Leave out only what does not
+        // fit: refusing the whole set left the app at 0 rules.
+        val active = fitting(downloaded, MaxListBytes) { file(it.id).length() }
+        val skipped = (downloaded - active.toSet()).joinToString { it.name }
+        val warning = skipped.ifEmpty { null }?.let { context.getString(L10n.string.filters_skipped_too_large, it) }
+        fun files(browser: Boolean) = active.filter { it.browser == browser }.map { file(it.id) }
         val dns = files(browser = false)
         val browser = files(browser = true)
         val custom = settings.customRules.first()
         val signature = signature(dns, browser, custom)
         if (signature == compiledSignature) {
-            _status.update { it.copy(loading = false) }
+            _status.update { it.copy(loading = false, error = warning) }
             return@withLock
         }
         val result = JSONObject(engine.replaceRules(join(dns), join(browser), custom))
@@ -288,7 +289,7 @@ class FilterRepository(
                 loading = false,
                 loaded = result.getInt("loaded"),
                 ignored = result.getInt("ignored"),
-                error = null,
+                error = warning,
             )
         }
     }
@@ -529,6 +530,9 @@ class FilterRepository(
     }
 
     private companion object {
+        /** Compiling needs the lists in memory at once, and the heap can be only 256 MB. */
+        const val MaxListBytes = 32L * 1024 * 1024
+
         /** Waits (ms) between attempts after a transient load failure. */
         val RetryDelays = listOf(2_000L, 10_000L, 30_000L)
 
@@ -551,4 +555,11 @@ class FilterRepository(
                     "https://cdn.jsdelivr.net/npm/@adguard/scriptlets@2/dist/redirects.json",
             )
     }
+}
+
+/** The [items] that fit into [limit] together, in their order. The largest are left out first. */
+internal fun <T> fitting(items: List<T>, limit: Long, size: (T) -> Long): List<T> {
+    var used = 0L
+    val kept = items.indices.sortedBy { size(items[it]) }.takeWhile { used += size(items[it]); used <= limit }.toSet()
+    return items.filterIndexed { index, _ -> index in kept }
 }

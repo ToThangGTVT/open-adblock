@@ -92,7 +92,7 @@
     <string name="filters_load_failed">"Không nạp được bộ lọc"</string>
     <string name="resources_too_large">"Tài nguyên vượt quá 4 MB"</string>
     <string name="resources_save_failed">"Không lưu được tài nguyên"</string>
-    <string name="enabled_filters_too_large">"Tổng filter bật vượt quá 32 MB"</string>
+    <string name="filters_skipped_too_large">"Tổng filter bật vượt quá 32 MB. Chưa dùng: %1$s. Hãy tắt bớt danh sách lớn hoặc cập nhật bộ lọc."</string>
     <string name="custom_rules_invalid">"Custom rules không hợp lệ: %1$s"</string>
     <string name="list_too_large">"Danh sách vượt quá 2 MB"</string>
     <string name="https_url_invalid">"Cần URL HTTPS hợp lệ"</string>
