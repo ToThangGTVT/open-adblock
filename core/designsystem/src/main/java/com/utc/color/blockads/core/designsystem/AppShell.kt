@@ -111,40 +111,39 @@ fun AppShell(
     val messages = remember(scope) { AppMessages(scope, SnackbarHostState()) }
     val density = LocalDensity.current
     var barHeight by remember { mutableStateOf(0.dp) }
-    // Sheets and menus render in this root scaffold, so they cover the tab bar too.
-    Scaffold(
-        modifier = Modifier.fillMaxSize().semantics { testTagsAsResourceId = true },
-        bottomBar = {
-            CompositionLocalProvider(LocalMaterialBackdrop provides rememberMaterialBackdrop(backdrop)) {
-                AnimatedVisibility(showBar, enter = slideInVertically { it }, exit = slideOutVertically { it }) {
-                    // Measured inside: the hidden bar keeps its height for the tab pages below.
-                    Box(Modifier.onSizeChanged { barHeight = with(density) { it.height.toDp() } }) {
-                        FloatingNavigationBar {
-                            AppTab.entries.forEach { tab ->
-                                FloatingNavigationBarItem(
-                                    selected = selectedTab == tab,
-                                    onClick = { onTab(tab) },
-                                    icon = tab.icon,
-                                    selectedIcon = tab.selectedIcon,
-                                    label = stringResource(tab.label),
-                                    colors = FloatingNavigationBarDefaults.itemColors(selectedColor = COUITheme.colorScheme.primaryText),
-                                    modifier = Modifier.testTag(tab.tag),
-                                )
+    // Sheets and menus render in this root scaffold, so they cover the tab bar too. What
+    // their content reads must be provided around it: they are not children of the page.
+    CompositionLocalProvider(LocalAppMessages provides messages) {
+        Scaffold(
+            modifier = Modifier.fillMaxSize().semantics { testTagsAsResourceId = true },
+            bottomBar = {
+                CompositionLocalProvider(LocalMaterialBackdrop provides rememberMaterialBackdrop(backdrop)) {
+                    AnimatedVisibility(showBar, enter = slideInVertically { it }, exit = slideOutVertically { it }) {
+                        // Measured inside: the hidden bar keeps its height for the tab pages below.
+                        Box(Modifier.onSizeChanged { barHeight = with(density) { it.height.toDp() } }) {
+                            FloatingNavigationBar {
+                                AppTab.entries.forEach { tab ->
+                                    FloatingNavigationBarItem(
+                                        selected = selectedTab == tab,
+                                        onClick = { onTab(tab) },
+                                        icon = tab.icon,
+                                        selectedIcon = tab.selectedIcon,
+                                        label = stringResource(tab.label),
+                                        colors = FloatingNavigationBarDefaults.itemColors(selectedColor = COUITheme.colorScheme.primaryText),
+                                        modifier = Modifier.testTag(tab.tag),
+                                    )
+                                }
                             }
                         }
                     }
                 }
+            },
+            snackbarHost = { SnackbarHost(messages.host) },
+        ) { _ ->
+            Box(Modifier.fillMaxSize().then(if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier)) {
+                CompositionLocalProvider(LocalTabBarHeight provides barHeight, content = content)
+                if (showBar) FloatingNavigationBarScrim(Modifier.align(Alignment.BottomCenter))
             }
-        },
-        snackbarHost = { SnackbarHost(messages.host) },
-    ) { _ ->
-        Box(Modifier.fillMaxSize().then(if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier)) {
-            CompositionLocalProvider(
-                LocalTabBarHeight provides barHeight,
-                LocalAppMessages provides messages,
-                content = content,
-            )
-            if (showBar) FloatingNavigationBarScrim(Modifier.align(Alignment.BottomCenter))
         }
     }
 }

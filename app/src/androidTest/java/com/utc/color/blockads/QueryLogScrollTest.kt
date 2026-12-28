@@ -62,4 +62,19 @@ class QueryLogScrollTest {
         insert(-17..-6)
         text(domain(-17))
     }
+
+    @Test
+    fun tappingARequestOpensItsSheet() {
+        lateinit var queries: QueryLogRepository
+        activity.scenario.onActivity {
+            queries = ViewModelProvider(it)[MainViewModel::class.java].queries
+        }
+        val domain = "tap-${System.currentTimeMillis()}.test"
+        val event = JSONObject().put("domain", domain).put("timestamp", System.currentTimeMillis()).put("blocked", false)
+        queries.onDnsEvents(JSONObject().put("events", JSONArray(listOf(event))).put("totals", JSONArray()).toString())
+        openTab("log")
+        clickText(domain)
+        text(appString(Strings.string.allow_action))
+        text(appString(Strings.string.block_action))
+    }
 }

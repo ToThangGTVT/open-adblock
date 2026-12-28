@@ -23,6 +23,7 @@ import com.utc.color.blockads.core.designsystem.AppPageScope
 import com.utc.color.blockads.core.designsystem.AppShell
 import com.utc.color.blockads.core.designsystem.AppTab
 import com.utc.color.blockads.core.designsystem.AppTheme
+import com.utc.color.blockads.core.designsystem.LocalAppMessages
 import com.utc.color.blockads.core.designsystem.PageList
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -73,6 +74,23 @@ class BottomSheetTest {
         clickText("Nút cuối sheet")
         await { pressed }
         assertEquals(AppTab.Home, tab)
+    }
+
+    /** The log's request sheet crashed on opening: sheets are composed outside the page. */
+    @Test
+    fun sheetContentCanShowMessages() {
+        show {
+            var shown by remember { mutableStateOf<String?>("Chi tiết") }
+            AppBottomSheet(shown, title = { it }, onDismiss = { shown = null }) {
+                val messages = LocalAppMessages.current
+                AppAction("Báo kết quả") {
+                    messages.show("Đã lưu")
+                    shown = null
+                }
+            }
+        }
+        clickText("Báo kết quả")
+        text("Đã lưu")
     }
 
     @Test
