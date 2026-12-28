@@ -139,7 +139,9 @@ class FiltersScreen private constructor(
         views.error.showMessage(error ?: status.error)
         views.updateAll.root.bind(
             context.getString(Strings.string.update_all),
-            resources.getQuantityString(Strings.plurals.loaded_rules_summary, status.loaded, number.format(status.loaded)),
+            // Until the first load ends the count is unknown, not zero.
+            if (status.loading && status.loaded == 0) context.getString(Strings.string.filters_preparing)
+            else resources.getQuantityString(Strings.plurals.loaded_rules_summary, status.loaded, number.format(status.loaded)),
             trailingIcon = PreferenceIcon.Arrow, enabled = !status.loading,
         ) { perform { filters.updateAll() } }
         views.unsupported.showMessage(status.ignored.takeIf { it > 0 }?.let {

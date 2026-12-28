@@ -60,17 +60,16 @@ class FilterRepository(
                     lists.map { Triple(it.id, it.enabled, it.updatedAt) } to custom
                 }
                 .distinctUntilChanged()
-                .collect {
-                    runCatching { reload() }
-                        .onFailure { error ->
-                            _status.update {
-                                it.copy(
-                                    loading = false,
-                                    error = error.userMessage(context.resources) ?: context.getString(L10n.string.filters_load_failed),
-                                )
-                            }
-                        }
-                    if (!ready.isCompleted) ready.complete(Unit)
+                .collectLatest {
+                    var error = tryReload()
+                    ready.complete(Unit)
+                    // Nothing else reloads until a list changes, so a passing failure (memory
+                    // pressure, I/O) would otherwise leave the app at 0 rules.
+                    for (wait in RetryDelays) {
+                        if (error == null || !error.isTransient()) break
+                        delay(wait)
+                        error = tryReload()
+                    }
                 }
         }
         scope.launch {
@@ -196,15 +195,7 @@ class FilterRepository(
      */
     suspend fun ensureLoaded() {
         awaitReady()
-        runCatching { reload() }
-            .onFailure { error ->
-                _status.update {
-                    it.copy(
-                        loading = false,
-                        error = error.userMessage(context.resources) ?: context.getString(L10n.string.filters_load_failed),
-                    )
-                }
-            }
+        tryReload()
         val missing = lists.first().filter { it.enabled && !file(it.id).exists() }
         if (missing.isNotEmpty())
             scope.launch { missing.forEach { list -> if (list.id !in status.value.downloading) download(list.id) } }
@@ -219,33 +210,75 @@ class FilterRepository(
 
     private fun file(id: String) = File(directory, "$id.txt")
 
+    /** Reloads and reports a failure in [status]; returns the failure, or null on success. */
+    private suspend fun tryReload(): Throwable? =
+        try {
+            reload()
+            null
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Throwable) { // Includes OutOfMemoryError: large lists on a small heap.
+            _status.update {
+                it.copy(
+                    loading = false,
+                    error = error.userMessage(context.resources) ?: context.getString(L10n.string.filters_load_failed),
+                )
+            }
+            error
+        }
+
+    /** Failed `require`/`check` (lists too large, invalid custom rules) fail again unchanged. */
+    private fun Throwable.isTransient() =
+        this !is IllegalArgumentException && this !is IllegalStateException
+
+    /** Hashes from disk in small chunks, so an unchanged set is never read into memory. */
+    private fun signature(dns: List<File>, browser: List<File>, custom: String): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        val buffer = ByteArray(64 * 1024)
+        listOf(dns, browser).forEach { files ->
+            files.forEach { path ->
+                path.inputStream().use { input ->
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read < 0) break
+                        digest.update(buffer, 0, read)
+                    }
+                }
+                digest.update('\n'.code.toByte())
+            }
+            digest.update(0)
+        }
+        digest.update(custom.toByteArray())
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    /** One exactly sized buffer: the lists may total 32 MB and the heap can be only 256 MB. */
+    private fun join(files: List<File>): String {
+        val output = java.io.ByteArrayOutputStream(files.sumOf { it.length().toInt() + 1 })
+        files.forEach { path ->
+            path.inputStream().use { it.copyTo(output) }
+            output.write('\n'.code)
+        }
+        return output.toString(Charsets.UTF_8.name())
+    }
+
     private suspend fun reload() = compileLock.withLock {
         _status.update { it.copy(loading = true, error = null) }
         val active = lists.first().filter { it.enabled }
         require(active.sumOf { file(it.id).length() } <= 32L * 1024 * 1024) {
             context.getString(L10n.string.enabled_filters_too_large)
         }
-        fun join(browser: Boolean) = buildString {
-            active.filter { it.browser == browser }.forEach { list ->
-                val path = file(list.id)
-                if (path.exists()) {
-                    append(path.readText())
-                    append('\n')
-                }
-            }
-        }
-        val dns = join(browser = false)
-        val browser = join(browser = true)
+        fun files(browser: Boolean) =
+            active.filter { it.browser == browser }.map { file(it.id) }.filter { it.exists() }
+        val dns = files(browser = false)
+        val browser = files(browser = true)
         val custom = settings.customRules.first()
-        val signature =
-            MessageDigest.getInstance("SHA-256")
-                .digest(listOf(dns, browser, custom).joinToString("\u0000").toByteArray())
-                .joinToString("") { "%02x".format(it) }
+        val signature = signature(dns, browser, custom)
         if (signature == compiledSignature) {
             _status.update { it.copy(loading = false) }
             return@withLock
         }
-        val result = JSONObject(engine.replaceRules(dns, browser, custom))
+        val result = JSONObject(engine.replaceRules(join(dns), join(browser), custom))
         check(result.optBoolean("applied")) {
             context.getString(L10n.string.custom_rules_compile_invalid, result.optJSONArray("errors"))
         }
@@ -462,8 +495,7 @@ class FilterRepository(
                             )
                         }
                     }
-                reload()
-                result.isSuccess
+                tryReload() == null && result.isSuccess
             } } finally {
                 _status.update { it.copy(downloading = it.downloading - id) }
             }
@@ -497,6 +529,9 @@ class FilterRepository(
     }
 
     private companion object {
+        /** Waits (ms) between attempts after a transient load failure. */
+        val RetryDelays = listOf(2_000L, 10_000L, 30_000L)
+
         /**
          * Browser catalog entries that are a preset under another URL: toggling one switches the
          * preset instead of adding a second copy.
