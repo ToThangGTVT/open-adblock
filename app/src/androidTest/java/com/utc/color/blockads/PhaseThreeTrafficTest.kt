@@ -148,7 +148,7 @@ class PhaseThreeTrafficTest {
             assertTrue(http("http.blockads.test").startsWith("HTTP/1.1 204"))
             openTab("settings")
             scrollToText("page_list", appString(L10n.string.apps)).click()
-            enterText(appString(L10n.string.app_display_name))
+            search(appString(L10n.string.app_display_name))
             text(appString(L10n.string.app_policy_title, appString(L10n.string.app_display_name)))
         } finally {
             model.tunnel.stop()

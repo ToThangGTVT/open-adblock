@@ -1,84 +1,108 @@
 package com.utc.color.blockads
 
-import androidx.recyclerview.widget.RecyclerView
-import androidx.test.ext.junit.rules.ActivityScenarioRule
-import androidx.test.uiautomator.By
-import com.google.android.material.bottomnavigation.BottomNavigationView
-import com.utc.color.blockads.core.designsystem.FormSheet
-import com.utc.color.blockads.core.designsystem.button
-import com.utc.color.blockads.core.designsystem.choiceSheet
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
+import com.utc.color.blockads.core.common.ThemeMode
+import com.utc.color.blockads.core.designsystem.AppAction
+import com.utc.color.blockads.core.designsystem.AppBottomSheet
+import com.utc.color.blockads.core.designsystem.AppChoice
+import com.utc.color.blockads.core.designsystem.AppChoicePreference
+import com.utc.color.blockads.core.designsystem.AppChoiceSheet
+import com.utc.color.blockads.core.designsystem.AppPage
+import com.utc.color.blockads.core.designsystem.AppPageScope
+import com.utc.color.blockads.core.designsystem.AppShell
+import com.utc.color.blockads.core.designsystem.AppTab
+import com.utc.color.blockads.core.designsystem.AppTheme
+import com.utc.color.blockads.core.designsystem.PageList
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
-import com.utc.color.blockads.core.common.R as Strings
-import com.utc.color.blockads.core.designsystem.R as Design
+import com.utc.color.blockads.core.common.R as L10n
 
+/** Sheets and menus must take real touches above the tab bar, which lies outside the page. */
 class BottomSheetTest {
-    @get:Rule val activity = ActivityScenarioRule(MainActivity::class.java)
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    private var tab by mutableStateOf(AppTab.Home)
+
+    private fun show(body: @Composable AppPageScope.() -> Unit) = compose.setContent {
+        AppTheme(ThemeMode.Light) {
+            AppShell(selectedTab = tab, onTab = { tab = it }) { AppPage("Kiểm tra", body = body) }
+        }
+    }
 
     @Test
     fun thousandChoicesAreLazyAndTheLastChoiceCanBeSelected() {
         var selected = -1
-        lateinit var list: RecyclerView
-        activity.scenario.onActivity {
-            val context = it.findViewById<BottomNavigationView>(R.id.navigation).context
-            val labels = List(1000) { index -> "Lựa chọn $index" }
-            val dialog = choiceSheet(context, "Danh sách dài", labels, 0) { index -> selected = index }
-            dialog.show()
-            list = checkNotNull(dialog.findViewById(Design.id.choice_list))
+        val entries = List(1000) { AppChoice("Lựa chọn $it") }
+        show {
+            var shown by remember { mutableStateOf(true) }
+            AppChoiceSheet(shown, "Danh sách dài", entries, 0, onDismiss = { shown = false }) { selected = it }
         }
         text("Lựa chọn 0")
-        assertFalse(device.hasObject(By.text("Lựa chọn 999")))
-        activity.scenario.onActivity {
-            assertTrue(list.childCount < 1000)
-            list.scrollToPosition(999)
-        }
+        compose.onNodeWithText("Lựa chọn 999").assertDoesNotExist()
+        compose.onNodeWithTag("choice_list").performScrollToIndex(999)
         clickText("Lựa chọn 999")
-        activity.scenario.onActivity { assertEquals(999, selected) }
+        await { selected == 999 }
+        assertEquals(AppTab.Home, tab)
     }
 
     @Test
-    fun sheetBottomButtonReceivesRealTouchAboveBottomNavigation() {
+    fun sheetBottomButtonReceivesRealTouchAboveTheTabBar() {
         var pressed = false
-        activity.scenario.onActivity {
-            val sheet = FormSheet(it.findViewById<BottomNavigationView>(R.id.navigation).context, "Chi tiết")
-            sheet.content.button("Nút cuối sheet") {
-                pressed = true
-                sheet.dialog.dismiss()
+        show {
+            var shown by remember { mutableStateOf<String?>("Chi tiết") }
+            AppBottomSheet(shown, title = { it }, onDismiss = { shown = null }) {
+                AppAction("Nút cuối sheet") {
+                    pressed = true
+                    shown = null
+                }
             }
-            sheet.dialog.show()
         }
         clickText("Nút cuối sheet")
-        activity.scenario.onActivity {
-            assertTrue("Bottom nav intercepted the sheet button", pressed)
-            assertEquals(R.id.home, it.findViewById<BottomNavigationView>(R.id.navigation).selectedItemId)
-        }
+        await { pressed }
+        assertEquals(AppTab.Home, tab)
     }
 
     @Test
-    fun preferenceSheetChoiceAndCancelDoNotNavigateToAnUnderlyingTab() {
-        var selected = -1
-        fun showChoices() {
-            activity.scenario.onActivity {
-                val context = it.findViewById<BottomNavigationView>(R.id.navigation).context
-                choiceSheet(context, "Chọn thử", listOf("Một", "Hai", "Ba"), 0) { index ->
-                    selected = index
-                }.show()
+    fun menuChoiceAndCancelDoNotNavigateToAnUnderlyingTab() {
+        var choice by mutableStateOf(0)
+        var sheet by mutableStateOf(false)
+        show {
+            PageList {
+                item { AppChoicePreference("Chọn thử", listOf("Một", "Hai", "Ba"), choice) { choice = it } }
             }
+            AppChoiceSheet(sheet, "Chọn", listOf(AppChoice("Bốn")), 0, onDismiss = { sheet = false }) {}
         }
-        showChoices()
-        clickText("Ba")
-        activity.scenario.onActivity {
-            assertEquals(2, selected)
-            assertEquals(R.id.home, it.findViewById<BottomNavigationView>(R.id.navigation).selectedItemId)
-        }
-        showChoices()
-        clickText(appString(Strings.string.cancel))
-        activity.scenario.onActivity {
-            assertEquals(2, selected)
-            assertEquals(R.id.home, it.findViewById<BottomNavigationView>(R.id.navigation).selectedItemId)
+        compose.onNodeWithText("Chọn thử").performClick()
+        compose.waitForIdle()
+        clickMenuItem("Ba")
+        await { compose.waitForIdle(); choice == 2 }
+        sheet = true
+        compose.waitForIdle()
+        clickText(appString(L10n.string.cancel))
+        await { compose.waitForIdle(); !sheet }
+        assertEquals(AppTab.Home, tab)
+    }
+
+    @Test
+    fun onlyTheChosenTabIsSelected() {
+        show {}
+        AppTab.entries.forEach { target ->
+            compose.onNodeWithTag(target.tag).performClick()
+            compose.onNodeWithTag(target.tag).assertIsSelected()
+            assertTrue(tab == target)
         }
     }
 }

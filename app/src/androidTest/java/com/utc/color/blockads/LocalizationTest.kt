@@ -74,18 +74,18 @@ class LocalizationTest {
             visible(By.desc("Settings"))
             openTab("settings")
             openLanguage("Language")
-            clickText("Tiếng Việt")
+            clickMenuItem("Tiếng Việt")
             text("Cài đặt")
             scrollToText("page_list", "Ngôn ngữ")
             assertEquals("vi", manager.applicationLocales[0].language)
             activity.scenario.recreate()
             text("Cài đặt")
             openLanguage("Ngôn ngữ")
-            clickText("English")
+            clickMenuItem("English")
             text("Settings")
             assertEquals("en", manager.applicationLocales[0].language)
             openLanguage("Language")
-            visible(res("choice_list")).findObject(By.text("System default")).click()
+            clickMenuItem("System default")
             await { manager.applicationLocales.isEmpty }
         } finally {
             activity.scenario.onActivity {

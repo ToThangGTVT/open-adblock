@@ -20,7 +20,8 @@ class HomePanelTest {
         fun panelTop() = visible(res("home_panel")).visibleBounds.top
         val collapsedTop = panelTop()
         val x = content.centerX()
-        device.swipe(x, content.bottom - 25, x, content.top - 240, 20)
+        // The panel reaches under the tab bar; start above it and the system gesture area.
+        device.swipe(x, content.centerY(), x, content.top - 240, 20)
         await { panelTop() < collapsedTop - 50 }
         val handle = visible(res("panel_handle")).visibleBounds
         device.swipe(handle.centerX(), handle.centerY(), handle.centerX(), collapsedTop + 80, 25)

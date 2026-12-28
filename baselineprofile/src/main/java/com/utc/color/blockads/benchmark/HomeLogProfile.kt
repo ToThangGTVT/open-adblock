@@ -28,8 +28,9 @@ class HomeLogProfile {
                 listOf(
                         "Lcom/utc/color/blockads/",
                         "Lcom/github/mikephil/charting/",
-                        "Lcom/google/android/material/",
-                        "Landroidx/recyclerview/",
+                        "Lio/github/suqi8/coui/",
+                        "Landroidx/compose/",
+                        "Landroidx/navigation3/",
                         "Landroidx/paging/",
                     )
                     .any { it in rule }
@@ -37,8 +38,8 @@ class HomeLogProfile {
         ) {
             pressHome()
             startActivityAndWait()
-            check(device.wait(Until.hasObject(By.desc(java.util.regex.Pattern.compile("Nhật ký|Log"))), 10000))
-            device.findObject(By.desc(java.util.regex.Pattern.compile("Nhật ký|Log"))).click()
+            check(device.wait(Until.hasObject(By.res("log")), 10000))
+            device.findObject(By.res("log")).click()
             check(device.wait(Until.hasObject(By.textContains("profile.test")), 10000))
             repeat(4) {
                 device.swipe(
@@ -49,7 +50,7 @@ class HomeLogProfile {
                     20,
                 )
             }
-            device.findObject(By.desc(java.util.regex.Pattern.compile("Trang chủ|Home"))).click()
+            device.findObject(By.res("home")).click()
         }
     }
 }

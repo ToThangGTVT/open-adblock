@@ -99,7 +99,7 @@ class FirewallTest {
             assertTrue(http().contains("blockads-phase1"))
 
             openTab("firewall")
-            enterText(own.packageName)
+            search(own.packageName)
             val row = visible(res("app_row").hasDescendant(By.text(own.packageName)))
             row.findObject(By.text(appString(L10n.string.allow_network))).click()
             applied(true)

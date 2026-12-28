@@ -4,7 +4,6 @@ import com.utc.color.blockads.core.common.R as L10n
 import android.os.ParcelFileDescriptor
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.rules.ActivityScenarioRule
-import androidx.test.uiautomator.By
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.utc.color.blockads.core.enginebridge.EngineBridge
@@ -27,9 +26,9 @@ class PhaseZeroTest {
         }
         val originalTheme = runBlocking { model.settings.theme.first() }
         try {
-            assertEquals("0.6.0", EngineBridge().version())
+            assertEquals("0.8.2", EngineBridge().version())
             openTab("settings")
-            scrollToText("page_list", "Rust JNI · 0.6.0")
+            scrollToText("page_list", "Rust JNI · 0.8.2")
             val modes = listOf(appString(L10n.string.theme_light), appString(L10n.string.theme_dark),
                 "Monet", appString(L10n.string.follow_system))
             val values = listOf(
@@ -38,7 +37,7 @@ class PhaseZeroTest {
             )
             for ((index, mode) in modes.withIndex()) {
                 scrollToText("page_list", appString(L10n.string.theme)).click()
-                visible(res("choice_list")).findObject(By.text(mode)).click()
+                clickMenuItem(mode)
                 await { runBlocking { model.settings.theme.first() } == values[index] }
                 openTab("home")
                 text(appString(L10n.string.home_device_protection))

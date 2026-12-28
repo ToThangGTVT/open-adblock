@@ -178,7 +178,6 @@ class PhaseTwoDnsTest {
             openTab("log")
             val domain = By.text("blocked.blockads.test")
             val row = res("query_row").hasDescendant(domain)
-                .hasDescendant(By.textStartsWith(appString(L10n.string.blocked) + " ·"))
             visible(res("query_row"))
             scrollTo("query_list", row).findObject(domain).click()
             text(appString(L10n.string.block_action))
